@@ -3,6 +3,110 @@ import QRCode from 'qrcode';
 import { parkingLink, parkingRequest, screenFeedUrl } from '../parkingApi';
 import { CopyActionButton, Toast } from './Common';
 
+// Setup steps per presentation tool. Every option reads the same secret link in a different format.
+export const SCREEN_SOFTWARE = [
+  {
+    id: 'propresenter', name: 'ProPresenter 7.6+', format: undefined, label: 'RSS link',
+    steps: [
+      'Add a text box to a prop, message or stage layout.',
+      'Open Linked Text, choose RSS and paste the link.',
+      'Turn the prop or message on before the service.',
+    ],
+  },
+  {
+    id: 'obs', name: 'OBS Studio or vMix', format: 'html', label: 'Overlay link',
+    steps: [
+      'Add a Browser source (OBS) or Web Browser input (vMix) at your output resolution, e.g. 1920×1080.',
+      'Paste the link. The background is transparent, so it sits over your slides or camera.',
+      'Add &style=full for big centred text, or &bg=black for a solid background.',
+    ],
+  },
+  {
+    id: 'easyworship', name: 'EasyWorship 7', format: 'html', label: 'Web page link',
+    steps: [
+      'EasyWorship has no RSS text, so use its built-in web browser: add a Web presentation and paste the link with &bg=black.',
+      'Or show the alerts in OBS/vMix and bring them into EasyWorship as an NDI feed.',
+    ],
+  },
+  {
+    id: 'proclaim', name: 'Proclaim', format: 'html', label: 'Overlay link',
+    steps: [
+      'Proclaim can’t read text from a link. Put the overlay link in OBS, then send OBS into Proclaim with NDI or a capture card.',
+      'Or show it on a lobby or stage display with any browser in full screen.',
+    ],
+  },
+  {
+    id: 'mediashout', name: 'MediaShout', format: 'html', label: 'Web page link',
+    steps: [
+      'We couldn’t confirm an RSS or web text feature in MediaShout. Use the overlay link in OBS and bring it in with NDI, or open it full screen on a separate display.',
+    ],
+  },
+  {
+    id: 'other', name: 'Any other software (open feed)', format: undefined, label: 'RSS link', custom: true,
+    steps: [
+      'Pick the format your software accepts below and paste that link wherever it asks for an RSS feed, data feed, text file URL or web page.',
+      'If your software keeps showing the last plate after alerts clear, fill in “Text when no cars need to move”.',
+    ],
+  },
+];
+
+// Every format the open feed offers, for software we don't list by name.
+export const FEED_FORMATS = [
+  { name: 'RSS 2.0', format: undefined, use: 'most tickers, signage and presentation tools' },
+  { name: 'Atom', format: 'atom', use: 'tools that ask for an Atom feed' },
+  { name: 'Plain text', format: 'txt', use: 'one line per vehicle, for text file or data links' },
+  { name: 'Single-line text', format: 'txt', extra: '&sep=%20%E2%80%A2%20', use: 'all plates on one line for scrolling tickers' },
+  { name: 'JSON', format: 'json', use: 'custom tools, Bitfocus Companion, scripts' },
+  { name: 'Web page', format: 'html', extra: '&bg=black&style=full', use: 'any browser, smart TV or web source' },
+];
+
+function ScreenSoftwareGuide({ token }) {
+  const [tool, setTool] = useState('propresenter');
+  const [empty, setEmpty] = useState('');
+  const guide = SCREEN_SOFTWARE.find((item) => item.id === tool);
+  const withEmpty = (url) => (url && guide.custom && empty.trim() ? url + '&empty=' + encodeURIComponent(empty.trim()) : url);
+  const link = withEmpty(screenFeedUrl(token, guide.format));
+  return (
+    <div className="pk-stack">
+      <label>Presentation software
+        <select value={tool} onChange={(event) => setTool(event.target.value)}>
+          {SCREEN_SOFTWARE.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </label>
+      {guide.custom ? (
+        <>
+          <label>Text when no cars need to move (optional)
+            <input value={empty} maxLength={120} placeholder="Leave blank to show nothing" onChange={(event) => setEmpty(event.target.value)} />
+          </label>
+          <ul className="pk-list pk-feed-formats">
+            {FEED_FORMATS.map((item) => {
+              const url = withEmpty(screenFeedUrl(token, item.format)) + (item.extra || '');
+              return (
+                <li key={item.name} className="pk-stack">
+                  <span><strong>{item.name}</strong> · {item.use}</span>
+                  <input readOnly aria-label={item.name + ' link'} value={url} onFocus={(event) => event.target.select()} />
+                  <CopyActionButton textToCopy={url} label={'Copy ' + item.name} copiedLabel="Link copied" />
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : (
+        <>
+          <label>{guide.label}
+            <input readOnly value={link} onFocus={(event) => event.target.select()} />
+          </label>
+          <CopyActionButton textToCopy={link} label="Copy link" copiedLabel="Link copied" />
+        </>
+      )}
+      <ol className="pk-notice-list">
+        {guide.steps.map((step) => <li key={step}>{step}</li>)}
+        <li>Send a test move request and check how quickly the screen updates.</li>
+      </ol>
+    </div>
+  );
+}
+
 export function ScreenFeed({ venue, owner, onChanged }) {
   const [template, setTemplate] = useState(venue.screen_template || 'Vehicle {plate}, please return to your car.');
   const [busy, setBusy] = useState(false);
@@ -50,15 +154,7 @@ export function ScreenFeed({ venue, owner, onChanged }) {
       </p>
       {owner && feed && (
         <>
-          <label>Screen feed link (ProPresenter RSS)
-            <input readOnly value={feed} onFocus={(event) => event.target.select()} />
-          </label>
-          <ol className="pk-notice-list">
-            <li>In ProPresenter 7.6 or later, add a text box to a prop, message or stage layout.</li>
-            <li>Open Linked Text, choose RSS and paste the link above.</li>
-            <li>Send a test move request and check how quickly the screen updates.</li>
-          </ol>
-          <p className="pk-muted">Other signage can use the plain-text version: <code>{screenFeedUrl(venue.screen_feed_token, 'txt')}</code></p>
+          <ScreenSoftwareGuide token={venue.screen_feed_token} />
           <label>Screen message
             <input value={template} maxLength={120} onChange={(event) => setTemplate(event.target.value)} />
           </label>
@@ -75,7 +171,7 @@ export function ScreenFeed({ venue, owner, onChanged }) {
             <button type="button" className="pk-secondary" disabled={busy}
               onClick={() => configure({ enabled: true }, 'Screen message saved.')}>Save message</button>
             <button type="button" className="pk-secondary" disabled={busy}
-              onClick={() => configure({ enabled: true, rotate: true }, 'New link created. Update it in ProPresenter.')}>Create new link</button>
+              onClick={() => configure({ enabled: true, rotate: true }, 'New link created. Update it in your presentation software.')}>Create new link</button>
             <button type="button" className="pk-link" disabled={busy}
               onClick={() => configure({ enabled: false }, 'Screen feed turned off.')}>Turn off</button>
           </>

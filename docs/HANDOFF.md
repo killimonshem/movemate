@@ -18,13 +18,20 @@ Notes for anyone (human or agent) picking up the `codex/venue-setup` branch.
 - **Analytics daily dates:** use `d.day::date::text`. Earlier code returned timestamps that the charts misread.
 - **Local Postgres on macOS:** start it with `-k ''` (TCP on localhost:55432 only). The default Unix socket path inside the scratch directory is too long.
 
+## Church integrations (migration 004)
+- Code: `neon/functions/integrations.mjs`, `src/components/ParkingIntegrations.js`, tests in `tests/neon-integrations.test.mjs`.
+- Integration actions run on the function's own pool with an explicit actor (like `sendInvite`), not as `movemate_parking_web`, because they need tokens the web role must never read. Every SQL function they call re-checks ownership.
+- Synced special hours have `source = 'planning_center'`; sync only replaces its own rows from today on. Don't drop that `source` filter or hand-set hours get wiped.
+- The Planning Center API shapes (plans → plan_times, People `include=phone_numbers,field_data`) are mocked in tests, not tried against a live account. Test with a real Planning Center sandbox before launch.
+- Proclaim/MediaShout/EasyWorship guidance is based on not finding any RSS or web text feature in their docs; confirm with those vendors.
+
 ## Figma (file `WZ84wMgGElsOUgjyi6VHvX`)
 - Colours use the `v3 / Colour` variables: Light mode 45:4, Dark mode 45:5. Every screen has a Light and a Dark version.
 - **Gotcha:** cloning a frame drops paint opacity on tint fills that are bound to variables, and the loss only shows up in the *next* `use_figma` call. After cloning, repair the opacity by matching layers by name or path against the source.
 - **Gotcha:** text inside component instances on a fresh clone isn't reachable until the next call, so set those labels in a second call.
 - Cards use the `page` token, not `surface`, because `surface` is the same colour as the page background.
 - Screens must fit their frame without scrolling (1440×900, 768, 360×800, Duo 466×678 / 890×626). Tighten the layout; don't make frames taller.
-- **Not done:** tablet (768) Analytics frames. Desktop and mobile exist.
+- **Not done:** tablet (768) Analytics frames, and no Figma screens yet for the Integrations tab or the Screens software picker.
 
 ## Open decisions (need the owner)
 - Billing provider and how the trial converts to paid.

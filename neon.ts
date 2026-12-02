@@ -10,6 +10,10 @@ export default defineConfig({
         PARKING_APP_URL: { value: process.env.PARKING_APP_URL || undefined, required: false, onUndefined: 'skip' },
         PARKING_INVITE_FROM: { value: process.env.PARKING_INVITE_FROM || undefined, required: false, onUndefined: 'skip' },
         RESEND_API_KEY: { value: process.env.RESEND_API_KEY || undefined, required: false, onUndefined: 'skip' },
+        INTEGRATION_ENCRYPTION_KEY: { value: process.env.INTEGRATION_ENCRYPTION_KEY || undefined, required: false, onUndefined: 'skip' },
+        PCO_CLIENT_ID: { value: process.env.PCO_CLIENT_ID || undefined, required: false, onUndefined: 'skip' },
+        PCO_CLIENT_SECRET: { value: process.env.PCO_CLIENT_SECRET || undefined, required: false, onUndefined: 'skip' },
+        PARKING_FUNCTION_URL: { value: process.env.PARKING_FUNCTION_URL || undefined, required: false, onUndefined: 'skip' },
         TWILIO_ACCOUNT_SID: { value: process.env.TWILIO_ACCOUNT_SID || undefined, required: false, onUndefined: 'skip' },
         TWILIO_AUTH_TOKEN: { value: process.env.TWILIO_AUTH_TOKEN || undefined, required: false, onUndefined: 'skip' },
         TWILIO_FROM_NUMBER: { value: process.env.TWILIO_FROM_NUMBER || undefined, required: false, onUndefined: 'skip' },
@@ -24,6 +28,12 @@ export default defineConfig({
       function: 'movemateparking',
       functionPath: '/cleanup',
       cron: '7 * * * *',
+    },
+    'parking-integration-sync': {
+      type: 'schedule',
+      function: 'movemateparking',
+      functionPath: '/integrations/sync',
+      cron: '23 */6 * * *',
     },
   },
 });

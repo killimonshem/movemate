@@ -35,6 +35,11 @@ Every venue starts with a 14-day trial of the plan chosen at setup. Unpaid venue
 
 Stewards working outside sign in at `/attendant` with the email they were invited with. It's built for phones: search by plate, see cars currently registered with make, colour and area, tap **Text driver to move** or **Car has left**, and see blocked-driver alerts from the last 30 minutes at the top. If the venue screen feed is on, staff can clear screen alerts from here too. Owners reach it from the console header ("Car park staff view").
 
+### Churches: Planning Center, presentation software and member lists
+
+- **Screens tab**: choose your presentation software (ProPresenter, OBS/vMix, EasyWorship, Proclaim, MediaShout or other) to get the right link and setup steps.
+- **Integrations tab**: connect Planning Center to open registration around service times, invite your car park team from a People list, and import regulars' plates from a People custom field. Or upload a CSV of regulars from any church database.
+
 ## 3. Privacy & Compliance Guarantees
 
 - **Zero Phone Exposure**: Neither venue staff nor blocked drivers can see a registered driver’s phone number. All move requests are dispatched server-side via Twilio.
@@ -42,4 +47,5 @@ Stewards working outside sign in at `/attendant` with the email they were invite
 - **Attendee Opt-Out & Deletion (`/parking/privacy`)**: Regular attendees who opt in to save their plate for future visits can verify their UK mobile via SMS OTP at any time to delete their saved details across all MoveMate venues.
 - **Abuse Protection**: 2-minute per-vehicle move-request cooldowns (failed texts don't count), 60 public driver lookups per venue per hour (misses count too, so plates can't be probed), 5 registrations per mobile number per hour, and UK registration + `+447` mobile validation.
 - **Retention**: plates, vehicle details and visit times are deleted after 12 months. Verified deletion on `/parking/privacy` also removes the number from visits in progress.
+- **Imported regulars**: owners must confirm members agreed to parking texts before any import; imports are stamped with who and when and can be removed in bulk.
 - **Venue screens**: the screen feed shows plates only, never phone numbers, and its link can be replaced at any time from the Screens tab.

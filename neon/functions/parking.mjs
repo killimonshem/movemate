@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import pg from 'pg';
 import { attachDatabasePool } from '@neon/functions';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
@@ -10,6 +11,7 @@ import {
   sendSavedMove,
   verifyDeletion,
 } from './communications.mjs';
+import { finishPcoConnect, isPcoCallback, runIntegrationAction, syncDueIntegrations } from './integrations.mjs';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -17,6 +19,7 @@ const cors = {
   'Access-Control-Allow-Headers': 'Authorization, Content-Type',
   'Cache-Control': 'no-store',
 };
+const integrationActions = new Set(['pco-connect', 'pco-options', 'pco-sync', 'pco-import-staff', 'pco-import-regulars', 'import-regulars']);
 const publicActions = new Set(['resolve', 'register', 'driver-move', 'deletion-start', 'deletion-confirm']);
 const jwtOptions = { algorithms: ['EdDSA'], requiredClaims: ['sub', 'exp', 'iat'], maxTokenAge: '15m' };
 
@@ -29,17 +32,61 @@ async function screenFeed(pool, url) {
   const token = url.searchParams.get('t') || '';
   const { rows: [row] } = await pool.query('select public.parking_screen_feed($1) as feed', [token]);
   if (!row?.feed) return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
-  const { name, messages } = row.feed;
-  if (url.searchParams.get('format') === 'txt') {
-    return new Response(messages.join('\n'), {
+  const { name, messages: alerts } = row.feed;
+  const format = url.searchParams.get('format');
+  // Optional text shown when nothing needs to move, for tools that keep showing the last item.
+  const empty = (url.searchParams.get('empty') || '').slice(0, 120);
+  const messages = alerts.length || !empty ? alerts : [empty];
+  const now = new Date();
+  if (format === 'json') {
+    return Response.json({ name, messages, count: alerts.length, updated_at: now.toISOString() }, { headers: cors });
+  }
+  if (format === 'html') return overlayPage(name, url);
+  if (format === 'txt') {
+    // &sep= joins everything onto one line for scrolling tickers, e.g. &sep=%20%E2%80%A2%20
+    const sep = url.searchParams.has('sep') ? url.searchParams.get('sep').slice(0, 10) : '\n';
+    return new Response(messages.join(sep), {
       headers: { ...cors, 'Content-Type': 'text/plain; charset=utf-8' },
     });
   }
-  const items = messages.map((message) => '<item><title>' + escapeXml(message) + '</title></item>').join('');
-  const xml = '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>' + escapeXml(name) +
-    ' parking alerts</title><link>' + escapeXml(process.env.PARKING_APP_URL || url.origin) + '</link><description>Vehicles that need to move</description>' +
-    items + '</channel></rss>';
+  const link = escapeXml(process.env.PARKING_APP_URL || url.origin);
+  const title = escapeXml(name) + ' parking alerts';
+  const id = (message) => 'urn:movemate:' + createHash('sha256').update(name + '\n' + message).digest('hex').slice(0, 32);
+  if (format === 'atom') {
+    const entries = messages.map((message) => '<entry><id>' + id(message) + '</id><title>' + escapeXml(message) +
+      '</title><updated>' + now.toISOString() + '</updated></entry>').join('');
+    const atom = '<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"><id>urn:movemate:screen-feed</id><title>' + title +
+      '</title><link href="' + link + '"/><updated>' + now.toISOString() + '</updated><author><name>MoveMate</name></author>' + entries + '</feed>';
+    return new Response(atom, { headers: { ...cors, 'Content-Type': 'application/atom+xml; charset=utf-8' } });
+  }
+  const items = messages.map((message) => '<item><title>' + escapeXml(message) + '</title><description>' + escapeXml(message) +
+    '</description><guid isPermaLink="false">' + id(message) + '</guid><pubDate>' + now.toUTCString() + '</pubDate></item>').join('');
+  const xml = '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>' + title +
+    '</title><link>' + link + '</link><description>Vehicles that need to move</description><ttl>1</ttl><lastBuildDate>' +
+    now.toUTCString() + '</lastBuildDate>' + items + '</channel></rss>';
   return new Response(xml, { headers: { ...cors, 'Content-Type': 'application/rss+xml; charset=utf-8' } });
+}
+
+// Browser-source overlay for OBS, vMix, EasyWorship's web browser, and other tools that show a web page.
+// Transparent by default; polls the JSON feed so the page never flashes.
+function overlayPage(name, url) {
+  const solid = url.searchParams.get('bg') === 'black';
+  const lowerThird = url.searchParams.get('style') !== 'full';
+  const json = new URL(url);
+  json.searchParams.set('format', 'json');
+  json.searchParams.delete('style');
+  json.searchParams.delete('bg');
+  const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<meta name="robots" content="noindex"><title>' + escapeXml(name) + ' parking alerts</title><style>' +
+    'html,body{margin:0;height:100%;background:' + (solid ? '#000' : 'transparent') + ';font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;overflow:hidden}' +
+    '#alerts{position:absolute;left:4vw;right:4vw;' + (lowerThird ? 'bottom:6vh' : 'top:50%;transform:translateY(-50%)') + ';display:flex;flex-direction:column;gap:1.5vh}' +
+    '.alert{background:rgba(0,0,0,.78);color:#fff;border-left:1vw solid #ffd400;padding:2vh 2.5vw;font-size:' + (lowerThird ? '4.5vh' : '7vh') + ';font-weight:700;line-height:1.2;text-shadow:0 2px 6px #000}' +
+    '</style></head><body><div id="alerts" aria-live="polite"></div><script>' +
+    'var feed=' + JSON.stringify(json.toString()) + ',box=document.getElementById("alerts");' +
+    'function draw(list){box.textContent="";list.forEach(function(text){var d=document.createElement("div");d.className="alert";d.textContent=text;box.appendChild(d);});}' +
+    'function poll(){fetch(feed,{cache:"no-store"}).then(function(r){return r.ok?r.json():{messages:[]};}).then(function(d){draw(d.messages||[]);}).catch(function(){}).then(function(){setTimeout(poll,5000);});}' +
+    'poll();</script></body></html>';
+  return new Response(html, { headers: { ...cors, 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex' } });
 }
 
 function fail(status, message) {
@@ -214,7 +261,7 @@ async function run(db, user, body) {
       const { rows: [access] } = await db.query('select public.parking_has_access($1) as allowed', [venue]);
       if (!access.allowed) fail(403, 'Venue access denied.');
       const { rows } = await db.query(
-        'select id, event_date::text as event_date, name, is_closed, start_time, end_time from public.parking_special_events where venue_id=$1 order by event_date asc',
+        'select id, event_date::text as event_date, name, is_closed, start_time, end_time, source from public.parking_special_events where venue_id=$1 order by event_date asc',
         [venue],
       );
       return rows;
@@ -238,6 +285,24 @@ async function run(db, user, body) {
     case 'clear-screen': {
       await db.query('select public.clear_parking_screen_alerts($1)', [venue]);
       return { ok: true };
+    }
+    case 'integrations': {
+      const { rows: [row] } = await db.query('select public.parking_integration_status($1) as status', [venue]);
+      return row.status;
+    }
+    case 'integration-settings': {
+      await db.query('select public.update_parking_integration_settings($1,$2,$3::jsonb)',
+        [venue, 'planning_center', JSON.stringify(body.settings && typeof body.settings === 'object' ? body.settings : {})]);
+      return { ok: true };
+    }
+    case 'integration-disconnect': {
+      await db.query('select public.disconnect_parking_integration($1,$2)', [venue, 'planning_center']);
+      return { ok: true };
+    }
+    case 'remove-imported': {
+      if (!['import', 'planning_center'].includes(body.source)) fail(400, 'Unknown import source.');
+      const { rows: [row] } = await db.query('select public.remove_parking_imported_regulars($1,$2) as removed', [venue, body.source]);
+      return { removed: row.removed };
     }
     case 'archive-venue': {
       await db.query('select public.archive_parking_venue($1,$2)', [venue, body.archived !== false]);
@@ -284,20 +349,35 @@ export function createParkingHandler(pool, verify = neonVerifier()) {
           return new Response('Unavailable', { status: 503, headers: { 'Cache-Control': 'no-store' } });
         }
       }
+      if (request.method === 'GET' && isPcoCallback(url)) {
+        try {
+          return await finishPcoConnect(pool, url);
+        } catch (error) {
+          console.error('Planning Center callback failed', error.code || error.name);
+          return new Response('Unavailable', { status: 503, headers: { 'Cache-Control': 'no-store' } });
+        }
+      }
       if (request.method !== 'POST') return reply({ error: 'Use POST.' }, 405);
       try {
-        if (url.pathname.endsWith('/cleanup')) {
+        const scheduled = url.pathname.endsWith('/cleanup') ? 'parking-contact-cleanup'
+          : url.pathname.endsWith('/integrations/sync') ? 'parking-integration-sync' : null;
+        if (scheduled) {
           const invocation = request.headers.get('x-neon-trigger-invocation-id');
           if (!invocation) fail(401, 'Trigger required.');
           const event = await request.json().catch(() => null);
-          if (event?.version !== 1 || event.trigger?.type !== 'schedule' || event.trigger.name !== 'parking-contact-cleanup' ||
+          if (event?.version !== 1 || event.trigger?.type !== 'schedule' || event.trigger.name !== scheduled ||
               event.invocation_id !== invocation) fail(400, 'Invalid trigger event.');
+          if (scheduled === 'parking-integration-sync') return reply(await syncDueIntegrations(pool));
           await pool.query('select public.purge_expired_parking_contacts()');
           return reply({ ok: true });
         }
         const body = await request.json().catch(() => null);
         if (!body || typeof body.action !== 'string') fail(400, 'Invalid request.');
         const user = publicActions.has(body.action) ? null : await authenticate(request, verify);
+        if (integrationActions.has(body.action)) {
+          if (typeof body.venue !== 'string') fail(400, 'Choose a venue.');
+          return reply(await runIntegrationAction(pool, user, body, fail));
+        }
         switch (body.action) {
           case 'move': return reply(await sendMove(pool, user.id, body, fail));
           case 'driver-move': return reply(await sendDriverMove(pool, body, fail));

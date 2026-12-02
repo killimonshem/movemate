@@ -420,3 +420,27 @@
 .pk-attendant-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pk-attendant-actions button { min-height: 48px; }
 .pk-attendant details summary { cursor: pointer; font-weight: 600; }
+
+/* Integrations: inline checkbox rows and grouped settings */
+.pk-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-weight: 400;
+}
+.pk-check input {
+  width: auto;
+  margin-top: 0.2rem;
+  flex: none;
+}
+.pk-card fieldset {
+  border: 0;
+  border-top: 1px solid var(--pk-line, rgba(127, 127, 127, 0.3));
+  margin: 0;
+  padding: 1rem 0 0;
+  min-width: 0;
+}
+.pk-card legend {
+  font-weight: 700;
+  padding: 0;
+}

@@ -5,11 +5,12 @@ import { AnimatedCheckIcon, AnimatedNumber, ConfirmActionButton, CopyActionButto
 import { ParkingSignIn } from './ParkingAccount';
 import ParkingAnalytics from './ParkingAnalytics';
 import ParkingEvents from './ParkingEvents';
+import ParkingIntegrations from './ParkingIntegrations';
 import ParkingResources, { ScreenFeed } from './ParkingResources';
 import VenueSetup from './VenueSetup';
 import { defaultSchedule } from './VenueScheduleEditor';
 
-const tabs = ['Overview', 'Registrations', 'Analytics', 'Resources', 'Screens', 'Venue settings', 'Special hours', 'Team'];
+const tabs = ['Overview', 'Registrations', 'Analytics', 'Resources', 'Screens', 'Integrations', 'Venue settings', 'Special hours', 'Team'];
 const localTime = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' });
 const localDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'Europe/London' });
 
@@ -574,7 +575,7 @@ function VenueConsole({ summary, initialTab, onVenueUpdated }) {
         mode="page"
         value={tab}
         onChange={setTab}
-        items={tabs.filter((name) => owner || !['Venue settings', 'Special hours', 'Team'].includes(name))}
+        items={tabs.filter((name) => owner || !['Integrations', 'Venue settings', 'Special hours', 'Team'].includes(name))}
       />
       <div key={tab} className="mm-panel-fade">
         {tab === 'Overview' && (
@@ -594,6 +595,7 @@ function VenueConsole({ summary, initialTab, onVenueUpdated }) {
         {tab === 'Analytics' && <ParkingAnalytics venue={venue} />}
         {tab === 'Resources' && <ParkingResources venue={venue} areas={activeAreas} />}
         {tab === 'Screens' && <ScreenFeed venue={venue} owner={owner} onChanged={loadVenue} />}
+        {tab === 'Integrations' && owner && <ParkingIntegrations venue={venue} specialHours={venueLimits(venue).special_events} />}
         {tab === 'Special hours' && owner && <ParkingEvents venue={venue} allowed={venueLimits(venue).special_events} />}
         {tab === 'Team' && owner && <Team venue={venue} />}
       </div>
@@ -614,7 +616,7 @@ export default function ParkingDashboard() {
   });
   const query = new URLSearchParams(window.location.search);
   const [venueId, setVenueId] = useState(query.get('venue'));
-  const initialTab = query.get('view') === 'resources' ? 'Resources' : 'Overview';
+  const initialTab = { resources: 'Resources', integrations: 'Integrations', screens: 'Screens' }[query.get('view')] || 'Overview';
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [accepting, setAccepting] = useState(false);

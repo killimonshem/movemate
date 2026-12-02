@@ -161,7 +161,7 @@ test('owner publishes, driver registers, staff actions are scoped, and saved det
   assert.equal(rss.status, 200);
   assert.match(rss.headers.get('content-type'), /rss/);
   const rssBody = await rss.text();
-  assert.match(rssBody, /<item><title>Car CD34EFG please move<\/title><\/item>/);
+  assert.match(rssBody, /<item><title>Car CD34EFG please move<\/title>/);
   assert.equal(rssBody.includes(phone), false);
   assert.equal(await (await feed('format=txt&t=' + feedToken)).text(), 'Car CD34EFG please move');
   assert.equal((await feed('t=' + 'a'.repeat(64))).status, 404);
