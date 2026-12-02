@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { parkingCommunication, parkingRequest, signOutParking, useParkingSession } from '../parkingApi';
 import { formatVehicleSummary } from '../utils/vehicleUtils';
-import { ConfirmActionButton, Toast } from './Common';
+import { AnimatedCheckIcon, ConfirmActionButton, Toast } from './Common';
 import { ParkingSignIn } from './ParkingAccount';
 
 const venueKey = 'movemate_attendant_venue';
@@ -24,8 +24,13 @@ function AttendantBoard({ venue }) {
   const [visits, setVisits] = useState({ rows: [], loading: true });
   const [alerts, setAlerts] = useState([]);
   const [busy, setBusy] = useState('');
+  const [exitingId, setExitingId] = useState(null);
+  const [justSentId, setJustSentId] = useState(null);
+  const sentTimerRef = useRef(null);
   const [notice, setNotice] = useState({});
   const [version, setVersion] = useState(0);
+
+  useEffect(() => () => clearTimeout(sentTimerRef.current), []);
 
   useEffect(() => {
     let current = true;
@@ -118,11 +123,12 @@ function AttendantBoard({ venue }) {
       {visits.loading ? <p role="status">Loading cars…</p> : visits.rows.length === 0 ? (
         <p className="pk-muted">{query ? 'No active visit for that plate. It may not be registered, or the visit has ended.' : 'No cars registered right now.'}</p>
       ) : (
-        <ul className="pk-attendant-list mm-screen-enter">
+        <ul className="pk-attendant-list mm-stagger-list">
           {visits.rows.map((visit) => {
             const summary = formatVehicleSummary(visit.vehicle_data);
+            const isJustSent = justSentId === visit.id;
             return (
-              <li key={visit.id} className="pk-card pk-stack">
+              <li key={visit.id} className={'pk-card pk-stack' + (exitingId === visit.id ? ' mm-row-exiting' : '')}>
                 <div className="pk-section-head">
                   <span className="pk-attendant-reg">{visit.plate}</span>
                   {visit.last_move_status && <span className={`pk-badge pk-badge-${visit.last_move_status}`}>Text {visit.last_move_status}</span>}
@@ -130,9 +136,35 @@ function AttendantBoard({ venue }) {
                 {summary && <p>{summary}</p>}
                 <p className="pk-muted">{areaName(visit.area_id)} · arrived {time.format(new Date(visit.created_at))} · ends {time.format(new Date(visit.expires_at))}</p>
                 <div className="pk-attendant-actions">
-                  <button type="button" className="pk-primary" disabled={Boolean(busy)}
-                    onClick={() => act(visit.id, () => parkingCommunication({ action: 'move', venue: venue.id, visit: visit.id }), `Text sent to the driver of ${visit.plate}.`)}>
-                    {busy === visit.id ? 'Sending…' : 'Text driver to move'}
+                  <button
+                    type="button"
+                    className={`pk-primary${isJustSent ? ' mm-btn-sent' : ''}`}
+                    disabled={Boolean(busy)}
+                    onClick={() =>
+                      act(
+                        visit.id,
+                        async () => {
+                          await parkingCommunication({ action: 'move', venue: venue.id, visit: visit.id });
+                          setJustSentId(visit.id);
+                          clearTimeout(sentTimerRef.current);
+                          sentTimerRef.current = setTimeout(() => setJustSentId(null), 1600);
+                        },
+                        `Text sent to the driver of ${visit.plate}.`
+                      )
+                    }
+                  >
+                    <span key={busy === visit.id ? 'sending' : isJustSent ? 'sent' : 'idle'} className="mm-btn-morph">
+                      {busy === visit.id ? (
+                        <span>Sending…</span>
+                      ) : isJustSent ? (
+                        <>
+                          <AnimatedCheckIcon size={16} />
+                          <span>Text sent</span>
+                        </>
+                      ) : (
+                        <span>Text driver to move</span>
+                      )}
+                    </span>
                   </button>
                   <ConfirmActionButton
                     label="Car has left"
@@ -140,7 +172,17 @@ function AttendantBoard({ venue }) {
                     busyLabel="Checking out…"
                     busy={busy === 'end-' + visit.id}
                     disabled={Boolean(busy)}
-                    onConfirm={() => act('end-' + visit.id, () => parkingRequest('end-visit', { venue: venue.id, visit: visit.id }), `${visit.plate} checked out.`)}
+                    onConfirm={() => {
+                      setExitingId(visit.id);
+                      act(
+                        'end-' + visit.id,
+                        () => parkingRequest('end-visit', { venue: venue.id, visit: visit.id }).catch((err) => {
+                          setExitingId(null);
+                          throw err;
+                        }),
+                        `${visit.plate} checked out.`
+                      );
+                    }}
                   />
                 </div>
               </li>

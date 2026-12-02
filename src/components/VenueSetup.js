@@ -184,7 +184,7 @@ function SetupPreview({ draft, areas, selectedArea, onSelectArea }) {
             <figcaption>{area ? 'Poster · ' + area.name : 'Venue poster'}</figcaption>
             <div className="vs-poster" role="group" aria-label="Draft A4 poster">
               <strong>Register your car before you go in</strong>
-              <p>{[venue, location].filter(Boolean).join(' · ')}</p>
+              <p key={location || 'whole'} className="mm-panel-fade">{[venue, location].filter(Boolean).join(' · ')}</p>
               <div className="vs-poster-code"><img src={qrIcon} alt="" /><span>Draft QR</span></div>
               <p>Scan with your phone camera</p>
               <span className="vs-poster-brand">MoveMate</span>
@@ -631,8 +631,10 @@ export default function VenueSetup({ editVenue, initialDraft, onSaved }) {
         </button>}
         <div className="vs-next">
           <button type="submit" form="vs-form" className="vs-primary" disabled={readingLogo || savingVenue}>
-            {step < 3 ? 'Continue' : editVenue ? (savingVenue ? 'Saving…' : 'Save changes') : 'Publish venue'}
-            {step !== 3 && <img src={chevronIcon} alt="" />}
+            <span key={`${step}-${savingVenue ? 'saving' : 'ready'}`} className="mm-btn-morph">
+              <span>{step < 3 ? 'Continue' : editVenue ? (savingVenue ? 'Saving…' : 'Save changes') : 'Publish venue'}</span>
+              {step !== 3 && <img src={chevronIcon} alt="" />}
+            </span>
           </button>
           {step === 3 && !editVenue && <small>Your registration QR code will be available after you publish.</small>}
         </div>

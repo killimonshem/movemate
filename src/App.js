@@ -377,17 +377,19 @@ const DetailsConfirmationScreen = ({ details, loading = false, venueFlow = false
             type="button"
             disabled={loading}
           >
-            {loading ? (
-              <>
-                <span>Registering your vehicle…</span>
-                <div className="loading-spinner" />
-              </>
-            ) : (
-              <>
-                <span>Yes, they're correct</span>
-                <ArrowRightIcon />
-              </>
-            )}
+            <span key={loading ? 'registering' : 'confirm'} className="mm-btn-morph">
+              {loading ? (
+                <>
+                  <span>Registering your vehicle…</span>
+                  <div className="loading-spinner" />
+                </>
+              ) : (
+                <>
+                  <span>Yes, they're correct</span>
+                  <ArrowRightIcon />
+                </>
+              )}
+            </span>
           </button>
         </div>
       </div>
@@ -908,17 +910,19 @@ const BlockedDriverInput = ({ onComplete, onBack, parkingVenue }) => {
             </div>
 
             <button type="submit" className="button-primary" disabled={loading}>
-              {loading ? (
-                <>
-                  <span>Sending notification...</span>
-                  <div className="loading-spinner" />
-                </>
-              ) : (
-                <>
-                  <span>Send notification</span>
-                  <ArrowRightIcon />
-                </>
-              )}
+              <span key={loading ? 'sending' : 'idle'} className="mm-btn-morph">
+                {loading ? (
+                  <>
+                    <span>Sending notification...</span>
+                    <div className="loading-spinner" />
+                  </>
+                ) : (
+                  <>
+                    <span>Send notification</span>
+                    <ArrowRightIcon />
+                  </>
+                )}
+              </span>
             </button>
           </form>
         </div>

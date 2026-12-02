@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { parkingCommunication, parkingLink, parkingRequest, PLAN_LIMITS, planName, signOutParking, useParkingSession } from '../parkingApi';
 import { formatVehicleSummary } from '../utils/vehicleUtils';
-import { AnimatedNumber, ConfirmActionButton, CopyActionButton, SegmentedTabs, Toast } from './Common';
+import { AnimatedCheckIcon, AnimatedNumber, ConfirmActionButton, CopyActionButton, SegmentedTabs, Toast } from './Common';
 import { ParkingSignIn } from './ParkingAccount';
 import ParkingAnalytics from './ParkingAnalytics';
 import ParkingEvents from './ParkingEvents';
@@ -32,6 +32,9 @@ function Registrations({ venue, areas }) {
   const [results, setResults] = useState({ rows: [], loading: true });
   const [notice, setNotice] = useState({});
   const [busyId, setBusyId] = useState(null);
+  const [exitingId, setExitingId] = useState(null);
+  const [justSentId, setJustSentId] = useState(null);
+  const sentTimerRef = useRef(null);
   const [selectedPage, setSelectedPage] = useState(0);
   const [showBulk, setShowBulk] = useState(false);
   const [bulkArea, setBulkArea] = useState('');
@@ -60,6 +63,8 @@ function Registrations({ venue, areas }) {
     return () => { current = false; clearInterval(interval); };
   }, [venue.id, category, filter, saved, version, selectedPage]);
 
+  useEffect(() => () => clearTimeout(sentTimerRef.current), []);
+
   function updateQuery(nextCategory, nextFilter, page) {
     setResults({ rows: [], loading: true });
     setNotice({});
@@ -75,6 +80,9 @@ function Registrations({ venue, areas }) {
     try {
       await parkingCommunication({ action: 'move', venue: venue.id, visit: visit.id });
       setNotice({ message: 'Move request SMS accepted for ' + visit.plate + '.' });
+      setJustSentId(visit.id);
+      clearTimeout(sentTimerRef.current);
+      sentTimerRef.current = setTimeout(() => setJustSentId(null), 1600);
       setVersion((value) => value + 1);
     } catch (error) {
       setNotice({ error: error.message });
@@ -86,11 +94,13 @@ function Registrations({ venue, areas }) {
   async function endVisit(visit) {
     setNotice({});
     setBusyId('end-' + visit.id);
+    setExitingId(visit.id);
     try {
       await parkingRequest('end-visit', { venue: venue.id, visit: visit.id });
       setNotice({ message: 'Checked out ' + visit.plate + '. Phone number removed.' });
       setVersion((value) => value + 1);
     } catch (error) {
+      setExitingId(null);
       setNotice({ error: error.message });
     } finally {
       setBusyId(null);
@@ -204,11 +214,12 @@ function Registrations({ venue, areas }) {
       {notice.message && <Toast message={notice.message} type="success" onClose={() => setNotice({})} />}
       {results.error ? <p role="alert">{results.error}</p> : results.loading ? <p role="status">Loading registrations…</p>
         : results.rows.length === 0 ? <p>No matching {category.toLowerCase()}.</p> : (
-          <ul className="pk-list mm-screen-enter">
+          <ul className="pk-list mm-stagger-list">
             {results.rows.map((row, index) => {
               const vehicleSummary = !saved ? formatVehicleSummary(row.vehicle_data) : '';
+              const isJustSent = justSentId === row.id;
               return (
-                <li key={row.id || row.plate + index}>
+                <li key={row.id || row.plate + index} className={exitingId === row.id ? 'mm-row-exiting' : undefined}>
                   <div className="pk-row-meta">
                     <div className="pk-actions">
                       <strong>{row.plate}</strong>
@@ -225,8 +236,24 @@ function Registrations({ venue, areas }) {
                   </div>
                   {category === 'Active visits' && (
                     <div className="pk-actions">
-                      <button className="pk-secondary" type="button" disabled={Boolean(busyId)} onClick={() => sendMove(row)}>
-                        {busyId === row.id ? 'Sending…' : 'Send move request'}
+                      <button
+                        className={`pk-secondary${isJustSent ? ' mm-btn-sent' : ''}`}
+                        type="button"
+                        disabled={Boolean(busyId)}
+                        onClick={() => sendMove(row)}
+                      >
+                        <span key={busyId === row.id ? 'sending' : isJustSent ? 'sent' : 'idle'} className="mm-btn-morph">
+                          {busyId === row.id ? (
+                            <span>Sending…</span>
+                          ) : isJustSent ? (
+                            <>
+                              <AnimatedCheckIcon size={15} />
+                              <span>Move text sent</span>
+                            </>
+                          ) : (
+                            <span>Send move request</span>
+                          )}
+                        </span>
                       </button>
                       <ConfirmActionButton
                         label="End visit"
@@ -549,7 +576,7 @@ function VenueConsole({ summary, initialTab, onVenueUpdated }) {
         onChange={setTab}
         items={tabs.filter((name) => owner || !['Venue settings', 'Special hours', 'Team'].includes(name))}
       />
-      <div key={tab} className="mm-screen-enter">
+      <div key={tab} className="mm-panel-fade">
         {tab === 'Overview' && (
           <Overview
             venue={venue}

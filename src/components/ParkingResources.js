@@ -158,12 +158,17 @@ export default function ParkingResources({ venue, areas }) {
           </ul>
         </article>
       </div>
-      <figure className="pk-poster" style={{ '--pk-paper-width': size === 'A4' ? '210mm' : '148mm', '--pk-paper-height': size === 'A4' ? '297mm' : '210mm' }}>
+      <figure
+        className={'pk-poster' + (size === 'A5' ? ' is-a5' : '')}
+        style={{ '--pk-paper-width': size === 'A4' ? '210mm' : '148mm', '--pk-paper-height': size === 'A4' ? '297mm' : '210mm' }}
+      >
         <style>{'@page { size: ' + size + ' portrait; margin: 0; }'}</style>
         {venue.logo_url && <img className="pk-poster-logo" src={venue.logo_url} alt={venue.name + ' logo'} />}
         <strong>Register your car before you go in</strong>
-        <p>{locationParts.join(' · ')}</p>
-        {qr && <img className="pk-poster-qr" src={qr} alt="QR code for this registration page" />}
+        <p key={locationParts.join(' · ')} className="mm-panel-fade">{locationParts.join(' · ')}</p>
+        <div className="pk-poster-qr-slot">
+          {qr && <img key={url} className="pk-poster-qr mm-blur-in" src={qr} alt="QR code for this registration page" />}
+        </div>
         <p>Scan with your phone camera</p>
         {venue.instructions && <p className="pk-poster-note">{venue.instructions}</p>}
         <small>{url}</small>
