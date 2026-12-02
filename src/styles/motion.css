@@ -1,0 +1,748 @@
+/* MoveMate 60fps Motion System & Micro-Interaction Primitives
+ * Grounded in Emil Kowalski's animation rules & 60fps.design interaction patterns:
+ * - Cause-and-effect motion; high-frequency actions stay subtle (<180ms), rare completions get 1 authored moment.
+ * - Critically damped ease-out for entrances, ease-in-out for on-screen movement, exits ~20% faster than entrances.
+ * - Entrances start from scale(0.95) & opacity 0 (never scale 0); no gratuitous idle shimmers or bouncy overshoots.
+ */
+
+:root {
+  --mm-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --mm-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --mm-ease-spring: cubic-bezier(0.19, 1, 0.22, 1);
+  --mm-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --mm-dur-press: 110ms;
+  --mm-dur-micro: 140ms;
+  --mm-dur-fast: 180ms;
+  --mm-dur-med: 240ms;
+  --mm-dur-exit: 180ms;
+}
+
+/* Tactile 60fps button physics (scale 0.97 on press, directional arrow nudge) */
+.button-primary,
+.button-secondary,
+.button-tertiary,
+.pk-primary,
+.pk-secondary,
+.vs-primary,
+.vs-secondary,
+.vs-icon-button,
+.sms-button,
+.notify-button,
+.bulk-sms-button,
+.settings-button,
+.refresh-button,
+.modal-button,
+.mm-confirm-trigger,
+.mm-confirm-yes,
+.mm-confirm-no {
+  transition:
+    transform var(--mm-dur-micro) var(--mm-ease-out),
+    background-color var(--mm-dur-fast) ease,
+    border-color var(--mm-dur-fast) ease,
+    color var(--mm-dur-fast) ease,
+    box-shadow var(--mm-dur-fast) ease,
+    opacity var(--mm-dur-fast) ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.button-primary:active:not(:disabled),
+.button-secondary:active:not(:disabled),
+.button-tertiary:active:not(:disabled),
+.pk-primary:active:not(:disabled),
+.pk-secondary:active:not(:disabled),
+.vs-primary:active:not(:disabled),
+.vs-secondary:active:not(:disabled),
+.vs-icon-button:active:not(:disabled),
+.sms-button:active:not(:disabled),
+.notify-button:active:not(:disabled),
+.bulk-sms-button:active:not(:disabled),
+.settings-button:active:not(:disabled),
+.refresh-button:active:not(:disabled),
+.modal-button:active:not(:disabled),
+.mm-confirm-yes:active:not(:disabled),
+.mm-confirm-no:active:not(:disabled) {
+  transform: scale(0.97);
+  transition-duration: var(--mm-dur-press);
+}
+
+/* Directional arrow affordance on CTAs & Back buttons */
+.button-primary svg,
+.button-secondary svg,
+.mm-hub-link-btn svg,
+.back-button svg,
+.vs-primary img,
+.vs-back img {
+  transition: transform var(--mm-dur-micro) var(--mm-ease-out);
+}
+
+.button-primary:hover:not(:disabled) svg:last-child,
+.mm-hub-link-btn:hover svg:last-child {
+  transform: translate3d(3px, 0, 0);
+}
+
+.back-button:hover:not(:disabled) svg:first-child,
+.vs-back:hover:not(:disabled) img {
+  transform: translate3d(-3px, 0, 0);
+}
+
+/* Button inner state cross-fade + subtle blur morph */
+@keyframes mmBtnStateIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    filter: blur(0);
+  }
+}
+
+.mm-btn-morph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  animation: mmBtnStateIn var(--mm-dur-micro) var(--mm-ease-out) both;
+}
+
+.mm-btn-sent {
+  background: #dcfce7 !important;
+  color: #166534 !important;
+  border-color: #bbf7d0 !important;
+}
+
+/* Custom Tactile Checkboxes (130ms press + drawn check) */
+.checkbox,
+.pk-inline-check input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  border: 2px solid #94a3b8;
+  border-radius: 6px;
+  background: #ffffff;
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  transition:
+    transform 120ms var(--mm-ease-out),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.checkbox:active:not(:disabled),
+.pk-inline-check input[type="checkbox"]:active:not(:disabled) {
+  transform: scale(0.91);
+}
+
+.checkbox:focus-visible,
+.pk-inline-check input[type="checkbox"]:focus-visible {
+  outline: 2px solid #0040b6;
+  outline-offset: 2px;
+}
+
+.checkbox::after,
+.pk-inline-check input[type="checkbox"]::after {
+  content: '';
+  width: 10px;
+  height: 6px;
+  border-left: 2.2px solid #ffffff;
+  border-bottom: 2.2px solid #ffffff;
+  transform: translateY(-1px) rotate(-45deg) scale(0.6);
+  opacity: 0;
+  transition:
+    transform 140ms var(--mm-ease-out),
+    opacity 120ms ease;
+}
+
+.checkbox:checked,
+.pk-inline-check input[type="checkbox"]:checked {
+  background: #0040b6;
+  border-color: #0040b6;
+}
+
+.checkbox:checked::after,
+.pk-inline-check input[type="checkbox"]:checked::after {
+  opacity: 1;
+  transform: translateY(-1px) rotate(-45deg) scale(1);
+}
+
+/* Core Keyframes (scale >= 0.95, ease-out, < 280ms) */
+@keyframes mmFadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mmPanelCrossFade {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 3px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mmFadeSlideRight {
+  from {
+    opacity: 0;
+    transform: translate3d(12px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mmFadeSlideLeft {
+  from {
+    opacity: 0;
+    transform: translate3d(-12px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mmSheetRise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mmBackdropFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes mmScaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes mmRowExit {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(-8px, 0, 0) scale(0.97);
+  }
+}
+
+@keyframes mmCheckDraw {
+  from { stroke-dashoffset: 32; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes mmCircleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes mmHaloRing {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.32);
+  }
+}
+
+@keyframes mmShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  25% { transform: translate3d(-4px, 0, 0); }
+  50% { transform: translate3d(4px, 0, 0); }
+  75% { transform: translate3d(-2px, 0, 0); }
+}
+
+@keyframes mmToastEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mmToastExit {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.96);
+  }
+}
+
+@keyframes mmDigitUnveil {
+  from {
+    opacity: 0.4;
+    filter: blur(4px);
+    transform: translateY(1px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+@keyframes mmOtpComplete {
+  0% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.3); }
+  100% { box-shadow: 0 0 0 8px rgba(22, 163, 74, 0); }
+}
+
+@keyframes mmCaretBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+@keyframes mmBlurReveal {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+    filter: blur(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0);
+  }
+}
+
+/* Screen, Panel & List Stagger Utilities */
+.mm-screen-enter {
+  animation: mmFadeSlideUp var(--mm-dur-med) var(--mm-ease-out) both;
+}
+
+/* High-frequency tab switch: subtle 150ms cross-fade */
+.mm-panel-fade {
+  animation: mmPanelCrossFade 150ms var(--mm-ease-out) both;
+}
+
+.mm-step-forward {
+  animation: mmFadeSlideRight 220ms var(--mm-ease-out) both;
+}
+
+.mm-step-backward {
+  animation: mmFadeSlideLeft 220ms var(--mm-ease-out) both;
+}
+
+.mm-blur-in {
+  animation: mmBlurReveal 200ms var(--mm-ease-out) both;
+}
+
+/* Staggered list items: 35ms step, capped at 6 items so whole list settles < 380ms */
+.mm-stagger-list > li {
+  animation: mmFadeSlideUp 200ms var(--mm-ease-out) both;
+}
+.mm-stagger-list > li:nth-child(2) { animation-delay: 35ms; }
+.mm-stagger-list > li:nth-child(3) { animation-delay: 70ms; }
+.mm-stagger-list > li:nth-child(4) { animation-delay: 105ms; }
+.mm-stagger-list > li:nth-child(5) { animation-delay: 140ms; }
+.mm-stagger-list > li:nth-child(n+6) { animation-delay: 175ms; }
+
+.mm-row-exiting {
+  animation: mmRowExit var(--mm-dur-exit) var(--mm-ease-out) forwards !important;
+  pointer-events: none;
+}
+
+.mm-shake {
+  animation: mmShake 260ms var(--mm-ease-out);
+}
+
+/* Authored Moment: Success Checkmark Badge */
+.mm-success-badge {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #dcfce7 0%, #bbf7d0 100%);
+  color: #15803d;
+  display: grid;
+  place-items: center;
+  animation: mmCircleIn 280ms var(--mm-ease-out) both;
+}
+
+.mm-success-badge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid #22c55e;
+  animation: mmHaloRing 560ms var(--mm-ease-out) 90ms both;
+  pointer-events: none;
+}
+
+.mm-check-draw path {
+  stroke-dasharray: 32;
+  stroke-dashoffset: 32;
+  animation: mmCheckDraw 300ms var(--mm-ease-out) 70ms forwards;
+}
+
+/* Floating Pill Toast (220ms enter, ~20% faster 175ms exit) */
+.mm-toast {
+  position: fixed;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  left: 50%;
+  right: auto;
+  translate: -50% 0;
+  background: #17191f;
+  color: #f8fafc;
+  padding: 10px 16px;
+  border-radius: 999px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.22), 0 2px 6px rgba(15, 23, 42, 0.1);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  z-index: 1200;
+  max-width: min(92vw, 440px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  animation: mmToastEnter 220ms var(--mm-ease-out) both;
+}
+
+.mm-toast.is-exiting {
+  animation: mmToastExit 175ms var(--mm-ease-in) forwards;
+}
+
+.mm-toast-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.mm-toast-success .mm-toast-icon {
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+}
+
+.mm-toast-error .mm-toast-icon {
+  background: rgba(239, 68, 68, 0.22);
+  color: #f87171;
+}
+
+/* Inline Two-Step Confirm Pill (origin-anchored right at trigger) */
+.mm-confirm-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  padding: 3px;
+  border-radius: 999px;
+  transform-origin: right center;
+  animation: mmScaleIn 180ms var(--mm-ease-out) both;
+}
+
+.mm-confirm-group.mm-confirm-neutral {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.mm-confirm-yes,
+.mm-confirm-no {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mm-confirm-yes {
+  background: #dc2626;
+  color: #fff;
+}
+
+.mm-confirm-group.mm-confirm-neutral .mm-confirm-yes {
+  background: #0040b6;
+  color: #fff;
+}
+
+.mm-confirm-yes:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.mm-confirm-no {
+  background: #fff;
+  color: #334155;
+}
+
+.mm-confirm-no:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+/* Sliding-Pill Segmented Control (ease-in-out on-screen movement, 190ms) */
+.mm-segmented {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: #e6ebf5;
+  max-width: 100%;
+}
+
+.mm-segmented-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition:
+    transform 190ms var(--mm-ease-in-out),
+    width 190ms var(--mm-ease-in-out),
+    height 190ms var(--mm-ease-in-out),
+    opacity 140ms ease;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.mm-segmented-btn {
+  position: relative;
+  z-index: 1;
+  min-height: 38px;
+  padding: 7px 15px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #475569;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 150ms ease;
+  white-space: nowrap;
+}
+
+.mm-segmented-btn:hover {
+  color: #0f172a;
+}
+
+.mm-segmented-btn[aria-current="page"],
+.mm-segmented-btn[aria-pressed="true"] {
+  color: #0040b6;
+}
+
+/* Copy Button Morph State */
+.mm-copy-btn.is-copied {
+  background: #dcfce7 !important;
+  color: #166534 !important;
+  border-color: #bbf7d0 !important;
+}
+
+/* Sensitive Phone Number Mask/Reveal */
+.mm-sensitive-number {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  animation: mmDigitUnveil 180ms var(--mm-ease-out) both;
+}
+
+/* Segmented OTP Code Input */
+.mm-otp-field {
+  position: relative;
+  width: 100%;
+  max-width: 360px;
+}
+
+.mm-otp-native-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.01;
+  font-size: 18px;
+  letter-spacing: 2em;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  z-index: 2;
+  cursor: text;
+}
+
+.mm-otp-slots {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  pointer-events: none;
+}
+
+.mm-otp-slot {
+  height: 54px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 2px solid #d5deec;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #17191f;
+  position: relative;
+  transition:
+    transform 140ms var(--mm-ease-out),
+    border-color 140ms ease,
+    background-color 140ms ease,
+    box-shadow 150ms ease;
+}
+
+.mm-otp-slot.is-filled {
+  border-color: #0040b6;
+  background: #f8faff;
+  transform: translateY(-1px);
+}
+
+.mm-otp-slot.is-active {
+  border-color: #0040b6;
+  box-shadow: 0 0 0 3px rgba(0, 64, 182, 0.14);
+}
+
+.mm-otp-slot.is-active:not(.is-filled)::after {
+  content: '';
+  width: 2px;
+  height: 22px;
+  border-radius: 2px;
+  background: #0040b6;
+  animation: mmCaretBlink 1s steps(2, start) infinite;
+}
+
+.mm-otp-field.is-complete .mm-otp-slot {
+  border-color: #16a34a;
+  background: #f0fdf4;
+  animation: mmOtpComplete 420ms var(--mm-ease-out);
+}
+
+.mm-otp-field.has-error .mm-otp-slot {
+  border-color: #dc2626;
+  background: #fef2f2;
+}
+
+/* Calm surface placeholders (no gratuitous looping shimmer) */
+.mm-shimmer-pill {
+  background: #eef2f8;
+}
+
+/* Tabular Animated KPI Readout */
+.mm-tabular-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Modal Backdrop & Sheet Entrance */
+.modal-overlay {
+  backdrop-filter: blur(4px);
+  animation: mmBackdropFade 160ms var(--mm-ease-out) both;
+}
+
+.modal-content {
+  animation: mmSheetRise 240ms var(--mm-ease-out) both;
+}
+
+/* Reduced Motion: collapse spatial movement into a clean 150ms cross-fade */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+
+  .mm-screen-enter,
+  .mm-panel-fade,
+  .mm-step-forward,
+  .mm-step-backward,
+  .mm-blur-in,
+  .mm-stagger-list > li,
+  .mm-toast,
+  .mm-confirm-group,
+  .mm-sensitive-number,
+  .mm-btn-morph,
+  .modal-content,
+  .details-confirmation-card {
+    animation-name: mmBackdropFade !important;
+    animation-duration: 150ms !important;
+    animation-delay: 0ms !important;
+    transform: none !important;
+    filter: none !important;
+  }
+
+  .mm-toast.is-exiting,
+  .mm-row-exiting {
+    animation-duration: 120ms !important;
+    transform: none !important;
+  }
+
+  .mm-segmented-pill,
+  .vs-choice-pill,
+  .vs-switch::before,
+  .pk-bar-fill,
+  .pk-meter > div,
+  .pk-pass-ring-fill {
+    transition-duration: 0.01ms !important;
+  }
+
+  .mm-shake {
+    animation: none !important;
+  }
+
+  .mm-check-draw path {
+    stroke-dashoffset: 0 !important;
+    animation: none !important;
+  }
+
+  .mm-success-badge::after {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}

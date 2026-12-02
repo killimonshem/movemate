@@ -24,7 +24,6 @@ describe('MoveMate App flows', () => {
   });
 
   test('recovers from venue fetch failure and debounces DVLA vehicle lookup cleanly', async () => {
-    jest.useFakeTimers();
     const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
 
     let venueAttempt = 0;
@@ -43,7 +42,7 @@ describe('MoveMate App flows', () => {
         };
       }
 
-      if (url === '/api/vehicle-enquiry') {
+      if (url.startsWith('/api/vehicle-enquiry')) {
         const body = JSON.parse(options.body);
         lookupCalls.push(body.registrationNumber);
         return {
@@ -71,6 +70,7 @@ describe('MoveMate App flows', () => {
     fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
     expect(await screen.findByRole('option', { name: 'Main Hall' })).toBeInTheDocument();
 
+    jest.useFakeTimers();
     const regInput = screen.getByLabelText(/What's your vehicle registration\?/i);
 
     // Fewer than 4 alphanumeric chars should never trigger a lookup
@@ -90,6 +90,7 @@ describe('MoveMate App flows', () => {
     });
 
     expect(lookupCalls).toEqual(['XY19ABC']);
+    jest.useRealTimers();
     expect(await screen.findByText('RED 1.6L VOLKSWAGEN GOLF')).toBeInTheDocument();
     consoleErrorSpy.mockRestore();
   });

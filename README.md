@@ -1,70 +1,44 @@
-# Getting Started with Create React App
+# MoveMate — QR Parking & Move-Request Service for Venues
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+MoveMate is a self-serve, hardware-free QR parking management platform built for UK venues (event spaces, hospitality venues, sports clubs, clinics, and car parks). Drivers scan a venue or area QR sign, register their plate (enriched via the DVLA Vehicle Enquiry API) and UK mobile number in seconds, and can be notified by SMS if their vehicle blocks another driver—with driver phone numbers kept private and automatically purged once each visit ends.
 
-## Available Scripts
+## Key Capabilities
 
-In the project directory, you can run:
+- **Self-Serve Venue Onboarding (`/admin/setup`)**: 4-step setup wizard with live mobile driver page and A4 poster preview, local draft persistence, logo upload, weekly hours (including overnight shifts in `Europe/London`), configurable visit durations (2–24 hours or until closing), package tier selection (`Starter Site`, `Pro Venue`, `Venue Group`), and customizable move-request SMS templates.
+- **Venue Console (`/admin/venues`)**:
+  - **Overview**: Live open/closed status, active occupancy, daily visits, move SMS count, launch checklist, and venue archive/restore controls.
+  - **Registrations**: Active visits (with DVLA vehicle summary, move status badge, 1-click move request SMS, and early check-out), Saved regular vehicles (with staff move requests), Past visits, area/plate filtering, and deduplicated bulk announcements.
+  - **Analytics**: 7 / 30 / 90-day visit trends, peak arrival hours (`Europe/London`), per-area utilisation, move request delivery breakdown, and privacy-safe CSV export (phone numbers excluded).
+  - **Special Hours**: Date-specific event overrides and full-day closures that supersede recurring weekly schedules.
+  - **QR Resources**: Printable A4/A5 PDF posters (with venue logo, area label, and parking instructions) plus high-resolution PNG downloads.
+  - **Team**: Owner-managed staff invitations via Resend email and role-scoped access (`owner` vs `staff`) enforced with PostgreSQL Row Level Security.
+- **QR Driver Arrival & Self-Service Alerts (`/park/:venueId/:areaId?`)**: Automatic opening-hours gating, DVLA vehicle lookup, opt-in saved regular details, and optional blocked-driver self-service move alerts (rate-limited with 2-minute per-vehicle cooldowns and zero phone exposure).
+- **GDPR Privacy Portal (`/parking/privacy`)**: Attendee self-service deletion of saved vehicles verified via Twilio Verify SMS OTP, alongside an hourly scheduled cleanup job (`purge_expired_parking_contacts`).
 
-### `npm start`
+See [docs/VENUE_PACKAGE_GUIDE.md](docs/VENUE_PACKAGE_GUIDE.md) for commercial packaging, onboarding checklists, and rollout guidance.
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+## Local Development & Scripts
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+1. Install dependencies:
+   ```bash
+   npm ci
+   ```
+2. Copy `.env.example` to `.env` and fill in your local/deployment keys (`DVLA_API_KEY`, Neon Auth/API URLs, and optional legacy Supabase keys).
+3. Start the React app + local `/api/vehicle-enquiry` Express proxy:
+   ```bash
+   npm start
+   ```
 
-### `npm test`
+### Available Scripts
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+- `npm start` — Run the React app and local DVLA API proxy (`src/setupProxy.js`) at `http://localhost:3000`.
+- `npm run build` — Production build (`CI=true npm run build`).
+- `npm test` — Run Jest + React Testing Library suites.
+- `npm run test:functions` — Run Supabase Edge Function test suite (`tests/edge-functions.test.js`).
+- `npm run test:parking` — Run QR decoding and Neon parking API + Postgres RLS integration tests (`tests/neon-parking.test.mjs`; set `PARKING_TEST_DATABASE_URL` to run database-backed tests).
 
-### `npm run build`
+## Deployment
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
-
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
-
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
-
-### `npm run eject`
-
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
-
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
-
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
-
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+- **Frontend & DVLA Proxy**: Deploy to Vercel using `vercel.json` with `DVLA_API_KEY`, `REACT_APP_NEON_AUTH_URL`, `REACT_APP_PARKING_API_URL`, and `REACT_APP_PARKING_PUBLIC_URL` configured.
+- **Parking Backend & Auth**: Follow [neon/README.md](neon/README.md) to apply `001_self_serve_venues.sql` and `002_venue_package_features.sql`, enable Neon Auth Magic Link, and deploy `neon.ts` (`movemateparking` function + hourly cleanup cron).
+- **Legacy Supabase Functions** (optional): Deploy with `./deploy-functions.sh` if maintaining legacy `/` Supabase routes.

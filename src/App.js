@@ -1,7 +1,14 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import './App.css';
 import './AppStyles.css';
+import './styles/motion.css';
 import { AdminLogin, AdminDashboard } from './AdminDashboard';
+import VenueSetup from './components/VenueSetup';
+import ParkingDashboard from './components/ParkingDashboard';
+import ParkingAttendant from './components/ParkingAttendant';
+import ParkingArrival, { ParkingPrivacy } from './components/ParkingArrival';
+import { parkingCommunication, parkingRequest, VENUE_PACKAGES } from './parkingApi';
+import './components/Parking.css';
 import {
   BackButton,
   InputField,
@@ -17,6 +24,7 @@ import {
   VenueIcon,
   VanIcon,
   CheckIcon,
+  AnimatedCheckIcon,
   AlertIcon,
   Toast,
   Modal,
@@ -119,46 +127,166 @@ function useVehicleLookup() {
 }
 
 // Home Screen Component
-const HomeScreen = ({ onNavigate }) => (
-  <div className="container">
-    <div className="home-admin-cta">
-      <button
-        type="button"
-        onClick={() => onNavigate('admin-entry')}
-        className="home-admin-button"
-        title="Admin Dashboard"
-      >
-        <LockIcon />
-        <span>Admin</span>
-      </button>
+const HomeScreen = ({ onNavigate }) => {
+  const [selectedPkg, setSelectedPkg] = useState(
+    () => VENUE_PACKAGES.find((item) => item.featured)?.id || VENUE_PACKAGES[0]?.id
+  );
+
+  return (
+    <div className="mm-hub">
+      <header className="mm-hub-nav">
+        <a href="/" className="mm-hub-brand">MoveMate</a>
+        <nav className="mm-hub-links" aria-label="Primary navigation">
+          <a className="home-admin-button" href="/admin/setup">Set up a venue</a>
+          <a className="home-admin-button" href="/admin/venues">Venue portal</a>
+          <a className="home-admin-button" href="/parking/privacy">Privacy</a>
+          <button
+            type="button"
+            onClick={() => onNavigate('admin-entry')}
+            className="home-admin-button"
+            title="Admin Dashboard"
+          >
+            <LockIcon />
+            <span>Admin</span>
+          </button>
+        </nav>
+      </header>
+
+      <main className="mm-hub-main">
+        <section className="mm-hub-hero mm-screen-enter">
+          <div className="mm-hub-hero-copy">
+            <span className="mm-hub-pill">QR Parking &amp; Move-Request Service</span>
+            <h1 className="home-title">Keep every car park moving without barriers or apps</h1>
+            <p className="home-subtitle">
+              Drivers scan a QR poster and leave a number. When a car needs to move, staff or the blocked driver send a text, and nobody sees anyone else’s phone number. Numbers are deleted when the visit ends.
+            </p>
+            <div className="mm-hub-cta-row">
+              <a className="button-primary mm-hub-link-btn" href="/admin/setup">
+                <span>Set up your venue</span>
+                <ArrowRightIcon />
+              </a>
+              <a className="button-secondary mm-hub-link-btn" href="/admin/venues">
+                <span>Manage existing venue</span>
+                <ArrowRightIcon />
+              </a>
+            </div>
+          </div>
+
+          <div className="mm-driver-card">
+            <h2>Arriving at a MoveMate venue?</h2>
+            <p>Validate your vehicle in seconds or notify a blocking car without sharing phone numbers.</p>
+            <button
+              type="button"
+              className="button-primary"
+              onClick={() => onNavigate('driver-welcome')}
+            >
+              <span>Register My Vehicle</span>
+              <ArrowRightIcon />
+            </button>
+
+            <button
+              type="button"
+              className="button-secondary"
+              onClick={() => onNavigate('blocked-welcome')}
+            >
+              <span>I've Been Blocked In</span>
+              <ArrowRightIcon />
+            </button>
+          </div>
+        </section>
+
+        <section className="mm-hub-section" aria-label="How MoveMate works">
+          <div className="mm-hub-section-head">
+            <h2>Built to deploy at your venue today</h2>
+            <p>Zero ANPR hardware, zero driver app downloads, and automatic contact deletion when visits end.</p>
+          </div>
+          <div className="mm-steps-grid">
+            <article className="mm-info-card">
+              <span className="mm-step-num">1</span>
+              <h3>Print area QR posters</h3>
+              <p>Set opening hours and visit length, then print A4 or A5 posters for the whole venue or for each car park.</p>
+            </article>
+            <article className="mm-info-card">
+              <span className="mm-step-num">2</span>
+              <h3>Drivers scan &amp; verify</h3>
+              <p>Drivers enter their plate and UK mobile number. A DVLA lookup adds make and colour so staff can find the car.</p>
+            </article>
+            <article className="mm-info-card">
+              <span className="mm-step-num">3</span>
+              <h3>Private SMS move alerts</h3>
+              <p>Staff or blocked drivers send a move request by text. Numbers are deleted automatically when the visit ends.</p>
+            </article>
+          </div>
+        </section>
+
+        <section className="mm-hub-section" aria-label="Venue packages">
+          <div className="mm-hub-section-head">
+            <h2>Packages ready for every venue</h2>
+            <p>Every plan starts with a 14-day free trial. Manage all your sites, areas and staff from one portal.</p>
+          </div>
+          <div className="mm-packages-grid">
+            {VENUE_PACKAGES.map((pkg) => {
+              const isSelected = selectedPkg === pkg.id;
+              return (
+                <article
+                  key={pkg.id}
+                  className={
+                    'mm-package-card' +
+                    (pkg.featured ? ' mm-package-featured' : '') +
+                    (isSelected ? ' mm-package-selected' : '')
+                  }
+                  onMouseEnter={() => setSelectedPkg(pkg.id)}
+                  onFocus={() => setSelectedPkg(pkg.id)}
+                  onClick={() => setSelectedPkg(pkg.id)}
+                >
+                  <div className="mm-package-top">
+                    <div>
+                      <h3>{pkg.name}</h3>
+                      {pkg.featured && <span className="mm-package-badge">Most popular</span>}
+                    </div>
+                    <span className="mm-package-price">{pkg.priceHint}</span>
+                  </div>
+                  <p className="mm-package-tagline">{pkg.tagline}</p>
+                  <ul className="mm-package-list">
+                    {pkg.highlights.map((item) => <li key={item}>{item}</li>)}
+                  </ul>
+                  <a
+                    className={isSelected ? 'button-primary mm-hub-link-btn' : 'button-secondary mm-hub-link-btn'}
+                    href={`/admin/setup?plan=${pkg.id}`}
+                  >
+                    <span>Start with {pkg.name}</span>
+                    <ArrowRightIcon />
+                  </a>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      </main>
     </div>
+  );
+};
 
-    <div className="content-wrapper">
-      <h1 className="home-title">MoveMate</h1>
-      <p className="home-subtitle">
-        Help us keep parking smooth for everyone - validate your spot today
-      </p>
-
-      <div>
-        <button
-          type="button"
-          className="button-primary"
-          onClick={() => onNavigate('driver-welcome')}
-        >
-          <span>Register My Vehicle</span>
-          <ArrowRightIcon />
-        </button>
-
-        <button
-          type="button"
-          className="button-secondary"
-          onClick={() => onNavigate('blocked-welcome')}
-        >
-          <span>I've Been Blocked In</span>
-          <ArrowRightIcon />
-        </button>
-      </div>
-    </div>
+const VehiclePlateLookupSlot = ({ regLength, vehicleLoading, vehicleSummary, vehicleError }) => (
+  <div className="mm-vehicle-slot">
+    {vehicleLoading ? (
+      <span className="mm-vehicle-pill is-scanning mm-shimmer-pill" aria-live="polite">
+        <span className="spinner" />
+        <span>Looking up...</span>
+      </span>
+    ) : vehicleSummary && regLength >= 4 ? (
+      <span className="mm-vehicle-pill is-found" aria-live="polite">
+        <AnimatedCheckIcon size={15} />
+        <span className="vehicle-lookup-info">{vehicleSummary}</span>
+      </span>
+    ) : vehicleError && regLength >= 4 ? (
+      <span className="mm-vehicle-pill is-error" aria-live="polite">
+        <AlertIcon />
+        <span className="vehicle-lookup-error">{vehicleError}</span>
+      </span>
+    ) : (
+      <span className="mm-vehicle-hint">DVLA vehicle check runs automatically as you type</span>
+    )}
   </div>
 );
 
@@ -168,7 +296,7 @@ const WelcomeScreen = ({ onStart, onBack, title, description, buttonText = 'Get 
     <div className="header">
       <BackButton onClick={onBack} />
     </div>
-    <div className="content-wrapper">
+    <div className="content-wrapper mm-screen-enter">
       <h1 className="heading">{title}</h1>
       <p className="subheading">{description}</p>
 
@@ -181,14 +309,15 @@ const WelcomeScreen = ({ onStart, onBack, title, description, buttonText = 'Get 
 );
 
 // Details Confirmation Screen Component
-const DetailsConfirmationScreen = ({ details, loading = false, onConfirm, onEdit, onBack }) => (
-  <div className="container">
+const DetailsConfirmationScreen = ({ details, loading = false, venueFlow = false, onConfirm, onEdit, onBack }) => (
+  <div className={`container${venueFlow ? ' mm-venue-flow' : ''}`}>
     <div className="content-wrapper">
       <div
         className="details-confirmation-card"
         tabIndex={0}
         aria-labelledby="details-confirmation-heading"
       >
+        <div className="mm-sheet-handle" aria-hidden="true" />
         <div className="header-row">
           <button
             className="close-button"
@@ -214,7 +343,9 @@ const DetailsConfirmationScreen = ({ details, loading = false, onConfirm, onEdit
             <VanIcon />
             <span>Registration</span>
           </div>
-          <div className="detail-value">{details.reg}</div>
+          <div className="detail-value">
+            <span className="mm-confirm-plate-chip">{details.reg}</span>
+          </div>
         </div>
         <div className="detail-row">
           <div className="detail-label">
@@ -265,14 +396,15 @@ const DetailsConfirmationScreen = ({ details, loading = false, onConfirm, onEdit
 );
 
 // Driver Registration Component
-const DriverRegistration = ({ onComplete, onBack }) => {
+const DriverRegistration = ({ onComplete, onBack, parkingVenue, onBlockedDriver }) => {
   const [reg, setReg] = useState('');
   const [phone, setPhone] = useState('');
-  const [selectedVenue, setSelectedVenue] = useState('');
+  const [selectedVenue, setSelectedVenue] = useState(parkingVenue?.id || '');
   const [venues, setVenues] = useState([]);
   const [loadingVenues, setLoadingVenues] = useState(true);
   const [venuesError, setVenuesError] = useState('');
   const [consent, setConsent] = useState(false);
+  const [saveDetails, setSaveDetails] = useState(false);
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [validFields, setValidFields] = useState({});
@@ -305,8 +437,8 @@ const DriverRegistration = ({ onComplete, onBack }) => {
   }, []);
 
   useEffect(() => {
-    fetchVenues();
-  }, [fetchVenues]);
+    if (!parkingVenue) fetchVenues();
+  }, [fetchVenues, parkingVenue]);
 
   const validateField = (field, value) => {
     if (field === 'reg') {
@@ -372,6 +504,19 @@ const DriverRegistration = ({ onComplete, onBack }) => {
     setLoading(true);
     setErrors({});
     try {
+      if (parkingVenue) {
+        const expiry = await parkingRequest('register', {
+          venue: parkingVenue.id,
+          area: parkingVenue.area_id,
+          plate: normalizeReg(reg),
+          phone: formatPhoneNumber(phone),
+          consent,
+          save: saveDetails,
+          vehicleData: vehicleData || null,
+        }, false);
+        onComplete(expiry);
+        return;
+      }
       const response = await fetch(`${supabaseUrl}/functions/v1/register-vehicle`, {
         method: 'POST',
         headers: {
@@ -408,8 +553,12 @@ const DriverRegistration = ({ onComplete, onBack }) => {
 
       onComplete(Boolean(payload.smsSent));
     } catch (error) {
-      console.error('Error registering vehicle:', error);
-      setErrors({ submit: 'Oops! Something went wrong. Mind giving it another try?' });
+      if (parkingVenue) {
+        setErrors(error.status === 409 ? { reg: error.message } : { submit: error.message });
+      } else {
+        console.error('Error registering vehicle:', error);
+        setErrors({ submit: 'Oops! Something went wrong. Mind giving it another try?' });
+      }
       setShowConfirmation(false);
     } finally {
       setLoading(false);
@@ -426,13 +575,14 @@ const DriverRegistration = ({ onComplete, onBack }) => {
     const details = {
       reg: normalizeReg(reg),
       phone: formatPhoneDisplay(phone),
-      venue: selectedVenueObj?.name || 'Unknown',
+      venue: parkingVenue ? [parkingVenue.name, parkingVenue.area_name].filter(Boolean).join(' · ') : selectedVenueObj?.name || 'Unknown',
     };
 
     return (
       <DetailsConfirmationScreen
         details={details}
         loading={loading}
+        venueFlow={Boolean(parkingVenue)}
         onConfirm={handleConfirmSubmit}
         onEdit={handleEditDetails}
         onBack={handleEditDetails}
@@ -444,43 +594,53 @@ const DriverRegistration = ({ onComplete, onBack }) => {
   const regLength = normalizeReg(reg).length;
 
   return (
-    <div className="container">
+    <div className={`container${parkingVenue ? ' mm-venue-flow' : ''}`}>
       <div className="header">
         <BackButton onClick={onBack} />
       </div>
       <div className="content-wrapper">
-        <h1 className="heading">Let's Get You Registered!</h1>
-        <p className="subheading">
-          Just need a couple of quick details so we can reach you if someone needs to get out
-        </p>
+        <div className={`mm-screen-enter${parkingVenue ? ' mm-venue-card' : ''}`} style={{ width: '100%' }}>
+          {parkingVenue ? (
+            <>
+              {parkingVenue.logo_url && <img className="pk-driver-logo" src={parkingVenue.logo_url} alt="" />}
+              <h1 className="heading">{parkingVenue.name}</h1>
+              <p className="pk-driver-location">{[parkingVenue.site_name, parkingVenue.area_name, parkingVenue.address].filter(Boolean).join(' · ')}</p>
+              {parkingVenue.instructions && <p className="pk-driver-location">{parkingVenue.instructions}</p>}
+              <p className="subheading">Register your vehicle so staff can reach you if you need to move it.</p>
+            </>
+          ) : (
+            <>
+              <h1 className="heading">Let's Get You Registered!</h1>
+              <p className="subheading">
+                Just need a couple of quick details so we can reach you if someone needs to get out
+              </p>
+            </>
+          )}
 
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="vehicle-field-group">
-            <InputField
-              id="driver-reg-input"
-              label="What's your vehicle registration?"
-              icon={CarIcon}
-              value={reg}
-              onChange={(e) => handleChange('reg', e.target.value)}
-              placeholder="AB12 CDE"
-              error={errors.reg}
-              success={validFields.reg}
-              rightAdornment={
-                vehicleLoading ? (
-                  <span className="vehicle-lookup-spinner" aria-live="polite">
-                    <span className="spinner" />
-                    Looking up...
-                  </span>
-                ) : null
-              }
-            />
-            {vehicleSummary && !vehicleLoading && regLength >= 4 && (
-              <span className="vehicle-lookup-info">{vehicleSummary}</span>
-            )}
-            {vehicleError && !vehicleLoading && regLength >= 4 && (
-              <span className="vehicle-lookup-error">{vehicleError}</span>
-            )}
-          </div>
+          <form onSubmit={handleSubmit} noValidate>
+            <div className="vehicle-field-group">
+              <InputField
+                id="driver-reg-input"
+                label="What's your vehicle registration?"
+                icon={CarIcon}
+                leftAdornment={<span className="mm-uk-band" aria-hidden="true">UK</span>}
+                wrapperClassName="mm-plate-wrapper"
+                inputClassName="mm-plate-input"
+                autoCapitalize="characters"
+                autoComplete="off"
+                value={reg}
+                onChange={(e) => handleChange('reg', e.target.value)}
+                placeholder="AB12 CDE"
+                error={errors.reg}
+                success={validFields.reg}
+              />
+              <VehiclePlateLookupSlot
+                regLength={regLength}
+                vehicleLoading={vehicleLoading}
+                vehicleSummary={vehicleSummary}
+                vehicleError={vehicleError}
+              />
+            </div>
 
           <InputField
             id="driver-phone-input"
@@ -495,7 +655,7 @@ const DriverRegistration = ({ onComplete, onBack }) => {
             maxLength={15}
           />
 
-          <div className="input-container">
+          {!parkingVenue && <div className="input-container">
             <label className="label" htmlFor="venue-select">
               Select your venue
             </label>
@@ -531,7 +691,7 @@ const DriverRegistration = ({ onComplete, onBack }) => {
                 <span>{errors.venue}</span>
               </div>
             )}
-          </div>
+          </div>}
 
           <div className="checkbox-container">
             <input
@@ -545,9 +705,24 @@ const DriverRegistration = ({ onComplete, onBack }) => {
               className="checkbox"
             />
             <label htmlFor="registration-consent" className="checkbox-label">
-              Yes, use my details for today's parking validation (deleted automatically after today)
+              {parkingVenue
+                ? 'Use my phone number to contact me about this visit. It is removed after the visit ends.'
+                : "Yes, use my details for today's parking validation (deleted automatically after today)"}
             </label>
           </div>
+
+          {parkingVenue?.allow_saved_details && (
+            <>
+              <div className="checkbox-container">
+                <input id="registration-save" type="checkbox" className="checkbox" checked={saveDetails}
+                  onChange={(event) => setSaveDetails(event.target.checked)} />
+                <label className="checkbox-label" htmlFor="registration-save">
+                  Save my vehicle and phone number for future visits. They will be kept until I request deletion.
+                </label>
+              </div>
+              <p className="pk-driver-privacy"><a href="/parking/privacy">Delete saved vehicle details</a></p>
+            </>
+          )}
 
           {errors.consent && (
             <div className="error-message" role="alert" aria-live="assertive">
@@ -569,34 +744,45 @@ const DriverRegistration = ({ onComplete, onBack }) => {
             <span>Register my vehicle</span>
             <ArrowRightIcon />
           </button>
+
+          {parkingVenue && parkingVenue.allow_driver_move_requests !== false && onBlockedDriver && (
+            <p className="pk-driver-blocked-link">
+              <button type="button" onClick={onBlockedDriver}>
+                Blocked in by another vehicle? Notify the driver
+              </button>
+            </p>
+          )}
         </form>
+        </div>
       </div>
     </div>
   );
 };
 
 // Success Screen Component
-const SuccessScreen = ({ onFinish, title, message }) => (
-  <div className="container">
+const SuccessScreen = ({ onFinish, title, message, venueFlow = false }) => (
+  <div className={`container${venueFlow ? ' mm-venue-flow' : ''}`}>
     <div className="content-wrapper">
-      <div className="success-container">
-        <div className="success-icon-container">
-          <CheckIcon style={{ width: '40px', height: '40px', color: '#34C759' }} />
+      <div className={`mm-screen-enter${venueFlow ? ' mm-venue-card' : ''}`} style={{ width: '100%' }}>
+        <div className="success-container">
+          <div className="mm-success-badge">
+            <AnimatedCheckIcon size={36} />
+          </div>
+          <h1 className="heading">{title}</h1>
+          <p className="subheading">{message}</p>
         </div>
-        <h1 className="heading">{title}</h1>
-        <p className="subheading">{message}</p>
-      </div>
 
-      <button type="button" className="button-primary" onClick={onFinish}>
-        <span>Perfect!</span>
-        <CheckIcon />
-      </button>
+        <button type="button" className="button-primary" onClick={onFinish}>
+          <span>Perfect!</span>
+          <CheckIcon />
+        </button>
+      </div>
     </div>
   </div>
 );
 
 // Blocked Driver Input Component
-const BlockedDriverInput = ({ onComplete, onBack }) => {
+const BlockedDriverInput = ({ onComplete, onBack, parkingVenue }) => {
   const [reg, setReg] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -622,6 +808,16 @@ const BlockedDriverInput = ({ onComplete, onBack }) => {
     setLoading(true);
     setError('');
     try {
+      if (parkingVenue) {
+        await parkingCommunication({
+          action: 'driver-move',
+          venue: parkingVenue.id,
+          plate: normalizeReg(reg),
+        });
+        onComplete();
+        return;
+      }
+
       const response = await fetch(`${supabaseUrl}/functions/v1/send-notification`, {
         method: 'POST',
         headers: {
@@ -655,7 +851,9 @@ const BlockedDriverInput = ({ onComplete, onBack }) => {
     } catch (err) {
       console.error('Error sending notification:', err);
       setError(
-        'We couldn’t send the notification right now. Please try again or ask someone for assistance.'
+        parkingVenue
+          ? err.message || 'We couldn’t notify that driver right now. Please ask venue staff for help.'
+          : 'We couldn’t send the notification right now. Please try again or ask someone for assistance.'
       );
     } finally {
       setLoading(false);
@@ -666,60 +864,82 @@ const BlockedDriverInput = ({ onComplete, onBack }) => {
   const regLength = normalizeReg(reg).length;
 
   return (
-    <div className="container">
+    <div className={`container${parkingVenue ? ' mm-venue-flow' : ''}`}>
       <div className="header">
         <BackButton onClick={onBack} disabled={loading} />
       </div>
       <div className="content-wrapper">
-        <h1 className="heading">Oh no! Blocked in?</h1>
-        <p className="subheading">
-          Don't worry – we've got you covered! Just tell us which car is blocking you and we'll get them moving.
-        </p>
+        <div className={`mm-screen-enter${parkingVenue ? ' mm-venue-card' : ''}`} style={{ width: '100%' }}>
+          {parkingVenue && (
+            <>
+              {parkingVenue.logo_url && <img className="pk-driver-logo" src={parkingVenue.logo_url} alt="" />}
+              <p className="pk-driver-location">{[parkingVenue.name, parkingVenue.site_name, parkingVenue.area_name].filter(Boolean).join(' · ')}</p>
+            </>
+          )}
+          <h1 className="heading">Oh no! Blocked in?</h1>
+          <p className="subheading">
+            {parkingVenue
+              ? 'Enter the registration of the vehicle blocking you and we’ll text the driver immediately.'
+              : "Don't worry – we've got you covered! Just tell us which car is blocking you and we'll get them moving."}
+          </p>
 
-        <form onSubmit={handleSubmit} noValidate>
-          <div className="vehicle-field-group">
-            <InputField
-              id="blocked-reg-input"
-              label="What is the registration of the car that is blocking you?"
-              icon={CarIcon}
-              value={reg}
-              onChange={(e) => handleRegChange(e.target.value)}
-              placeholder="AB12 CDE"
-              error={error}
-              rightAdornment={
-                vehicleLoading ? (
-                  <span className="vehicle-lookup-spinner" aria-live="polite">
-                    <span className="spinner" />
-                    Looking up...
-                  </span>
-                ) : null
-              }
-            />
-            {vehicleSummary && !vehicleLoading && regLength >= 4 && (
-              <span className="vehicle-lookup-info">{vehicleSummary}</span>
-            )}
-            {vehicleError && !vehicleLoading && regLength >= 4 && (
-              <span className="vehicle-lookup-error">{vehicleError}</span>
-            )}
-          </div>
+          <form onSubmit={handleSubmit} noValidate>
+            <div className="vehicle-field-group">
+              <InputField
+                id="blocked-reg-input"
+                label="What is the registration of the car that is blocking you?"
+                icon={CarIcon}
+                leftAdornment={<span className="mm-uk-band" aria-hidden="true">UK</span>}
+                wrapperClassName="mm-plate-wrapper"
+                inputClassName="mm-plate-input"
+                autoCapitalize="characters"
+                autoComplete="off"
+                value={reg}
+                onChange={(e) => handleRegChange(e.target.value)}
+                placeholder="AB12 CDE"
+                error={error}
+              />
+              <VehiclePlateLookupSlot
+                regLength={regLength}
+                vehicleLoading={vehicleLoading}
+                vehicleSummary={vehicleSummary}
+                vehicleError={vehicleError}
+              />
+            </div>
 
-          <button type="submit" className="button-primary" disabled={loading}>
-            {loading ? (
-              <>
-                <span>Sending notification...</span>
-                <div className="loading-spinner" />
-              </>
-            ) : (
-              <>
-                <span>Send notification</span>
-                <ArrowRightIcon />
-              </>
-            )}
-          </button>
-        </form>
+            <button type="submit" className="button-primary" disabled={loading}>
+              {loading ? (
+                <>
+                  <span>Sending notification...</span>
+                  <div className="loading-spinner" />
+                </>
+              ) : (
+                <>
+                  <span>Send notification</span>
+                  <ArrowRightIcon />
+                </>
+              )}
+            </button>
+          </form>
+        </div>
       </div>
     </div>
   );
+};
+
+const VenueBlockedFlow = ({ venue, onBack }) => {
+  const [sent, setSent] = useState(false);
+  if (sent) {
+    return (
+      <SuccessScreen
+        venueFlow
+        title="Help is on the way!"
+        message="We’ve sent an SMS to the driver. They should be moving their vehicle shortly."
+        onFinish={onBack}
+      />
+    );
+  }
+  return <BlockedDriverInput parkingVenue={venue} onComplete={() => setSent(true)} onBack={onBack} />;
 };
 
 // Main App Component
@@ -871,6 +1091,37 @@ const App = () => {
         return <HomeScreen onNavigate={handleNavigate} />;
     }
   };
+
+  const pathname = window.location.pathname.replace(/\/$/, '');
+  if (pathname === '/admin/setup') return <VenueSetup />;
+  if (pathname === '/admin/venues') return <ParkingDashboard />;
+  if (pathname === '/attendant') return <ParkingAttendant />;
+  if (pathname === '/parking/privacy') return <ParkingPrivacy />;
+  if (pathname.startsWith('/park/')) {
+    const parts = pathname.split('/').slice(2);
+    const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+    if (parts.length > 2 || !parts.every((part) => uuid.test(part))) {
+      return <main className="pk-page pk-narrow"><h1>Parking link unavailable</h1><p>Check the QR code or ask venue staff for the registration link.</p></main>;
+    }
+    return (
+      <ParkingArrival
+        venueId={parts[0]}
+        areaId={parts[1] || null}
+        renderBlocked={(venue, closeBlocked) => (
+          <VenueBlockedFlow venue={venue} onBack={closeBlocked} />
+        )}
+      >
+        {(venue, setExpiry, openBlocked) => (
+          <DriverRegistration
+            parkingVenue={venue}
+            onComplete={setExpiry}
+            onBack={() => window.location.assign('/')}
+            onBlockedDriver={openBlocked}
+          />
+        )}
+      </ParkingArrival>
+    );
+  }
 
   return <>{renderView()}</>;
 };

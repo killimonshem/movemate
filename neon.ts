@@ -1,0 +1,29 @@
+import { defineConfig } from '@neon/config/v1';
+
+export default defineConfig({
+  auth: { enabled: true },
+  functions: {
+    movemateparking: {
+      name: 'MoveMate Parking',
+      source: './neon/functions/parking.mjs',
+      env: {
+        PARKING_APP_URL: { value: process.env.PARKING_APP_URL || undefined, required: false, onUndefined: 'skip' },
+        PARKING_INVITE_FROM: { value: process.env.PARKING_INVITE_FROM || undefined, required: false, onUndefined: 'skip' },
+        RESEND_API_KEY: { value: process.env.RESEND_API_KEY || undefined, required: false, onUndefined: 'skip' },
+        TWILIO_ACCOUNT_SID: { value: process.env.TWILIO_ACCOUNT_SID || undefined, required: false, onUndefined: 'skip' },
+        TWILIO_AUTH_TOKEN: { value: process.env.TWILIO_AUTH_TOKEN || undefined, required: false, onUndefined: 'skip' },
+        TWILIO_FROM_NUMBER: { value: process.env.TWILIO_FROM_NUMBER || undefined, required: false, onUndefined: 'skip' },
+        TWILIO_MESSAGING_SERVICE_SID: { value: process.env.TWILIO_MESSAGING_SERVICE_SID || undefined, required: false, onUndefined: 'skip' },
+        TWILIO_VERIFY_SERVICE_SID: { value: process.env.TWILIO_VERIFY_SERVICE_SID || undefined, required: false, onUndefined: 'skip' },
+      },
+    },
+  },
+  triggers: {
+    'parking-contact-cleanup': {
+      type: 'schedule',
+      function: 'movemateparking',
+      functionPath: '/cleanup',
+      cron: '7 * * * *',
+    },
+  },
+});

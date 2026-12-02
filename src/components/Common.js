@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 export const CarIcon = ({ className = '' }) => (
   <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -58,6 +58,33 @@ export const CheckIcon = ({ className = '', style = {} }) => (
     aria-hidden="true"
   >
     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+  </svg>
+);
+
+export const AnimatedCheckIcon = ({ className = '', size = 34 }) => (
+  <svg
+    className={`mm-check-draw ${className}`.trim()}
+    style={{ width: `${size}px`, height: `${size}px` }}
+    fill="none"
+    stroke="currentColor"
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+  >
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+  </svg>
+);
+
+export const CopyIcon = ({ className = '', size = 16 }) => (
+  <svg
+    className={className}
+    style={{ width: `${size}px`, height: `${size}px` }}
+    fill="none"
+    stroke="currentColor"
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+  >
+    <rect x="9" y="9" width="11" height="11" rx="2" strokeWidth={1.8} />
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
   </svg>
 );
 
@@ -184,21 +211,351 @@ export const SettingsIcon = ({ className = '' }) => (
   </svg>
 );
 
-export const Toast = ({ message, type = 'success', onClose }) => {
+export const Toast = ({ message, type = 'success', onClose, duration = 3000 }) => {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const [exiting, setExiting] = useState(false);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
+    setExiting(false);
+    const exitDelay = Math.max(0, duration - 220);
+    const exitTimer = setTimeout(() => {
+      setExiting(true);
+    }, exitDelay);
+    const closeTimer = setTimeout(() => {
       onCloseRef.current?.();
-    }, 3000);
-    return () => clearTimeout(timer);
-  }, [message, type]);
+    }, duration);
+    return () => {
+      clearTimeout(exitTimer);
+      clearTimeout(closeTimer);
+    };
+  }, [message, type, duration]);
+
+  if (!message) return null;
 
   return (
-    <div className={`toast toast-${type}`} role="status" aria-live="polite">
-      {type === 'success' ? <CheckIcon /> : <AlertIcon />}
+    <div
+      className={`toast toast-${type} mm-toast mm-toast-${type}${exiting ? ' is-exiting' : ''}`}
+      role={type === 'error' ? 'alert' : 'status'}
+      aria-live={type === 'error' ? 'assertive' : 'polite'}
+    >
+      <span className="mm-toast-icon" aria-hidden="true">
+        {type === 'success' ? <AnimatedCheckIcon size={14} /> : <AlertIcon />}
+      </span>
       <span>{message}</span>
+    </div>
+  );
+};
+
+export const ConfirmActionButton = ({
+  label,
+  confirmLabel = 'Confirm',
+  cancelLabel = 'Cancel',
+  busyLabel = 'Working…',
+  busy = false,
+  disabled = false,
+  variant = 'danger',
+  className = 'pk-secondary',
+  onConfirm,
+}) => {
+  const [armed, setArmed] = useState(false);
+
+  useEffect(() => {
+    if (!armed || busy) return undefined;
+    const resetTimer = setTimeout(() => setArmed(false), 4500);
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setArmed(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      clearTimeout(resetTimer);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [armed, busy]);
+
+  if (busy) {
+    return (
+      <button type="button" className={className} disabled>
+        {busyLabel}
+      </button>
+    );
+  }
+
+  if (armed) {
+    return (
+      <span
+        className={`mm-confirm-group${variant === 'neutral' ? ' mm-confirm-neutral' : ''}`}
+        role="group"
+        aria-label={confirmLabel}
+      >
+        <button
+          type="button"
+          className="mm-confirm-yes"
+          disabled={disabled}
+          onClick={() => {
+            setArmed(false);
+            onConfirm?.();
+          }}
+        >
+          {confirmLabel}
+        </button>
+        <button
+          type="button"
+          className="mm-confirm-no"
+          disabled={disabled}
+          onClick={() => setArmed(false)}
+        >
+          {cancelLabel}
+        </button>
+      </span>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      className={`${className} mm-confirm-trigger`.trim()}
+      disabled={disabled}
+      onClick={() => setArmed(true)}
+    >
+      {label}
+    </button>
+  );
+};
+
+export const CopyActionButton = ({
+  textToCopy,
+  label = 'Copy link',
+  copiedLabel = 'Copied',
+  className = 'pk-secondary',
+  onCopied,
+  onCopyFallback,
+}) => {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      setCopied(true);
+      clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => setCopied(false), 2000);
+      onCopied?.();
+    } catch {
+      onCopyFallback?.(textToCopy);
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      className={`${className} mm-copy-btn${copied ? ' is-copied' : ''}`.trim()}
+      onClick={handleCopy}
+    >
+      {copied ? <AnimatedCheckIcon size={16} /> : <CopyIcon size={15} />}
+      <span>{copied ? copiedLabel : label}</span>
+    </button>
+  );
+};
+
+export const SegmentedTabs = ({
+  items,
+  value,
+  onChange,
+  ariaLabel,
+  mode = 'pressed',
+  asNav = false,
+  className = '',
+}) => {
+  const containerRef = useRef(null);
+  const buttonRefs = useRef({});
+  const [pill, setPill] = useState(null);
+
+  const normalized = items.map((item) =>
+    typeof item === 'string' ? { value: item, label: item } : item
+  );
+  const itemsKey = normalized.map((item) => `${item.value}:${item.label}`).join('|');
+
+  const measure = useRef(null);
+  measure.current = () => {
+    const activeEl = buttonRefs.current[value];
+    const containerEl = containerRef.current;
+    if (!activeEl || !containerEl) {
+      setPill((prev) => (prev === null ? prev : null));
+      return;
+    }
+    const next = {
+      x: activeEl.offsetLeft,
+      y: activeEl.offsetTop,
+      width: activeEl.offsetWidth,
+      height: activeEl.offsetHeight,
+    };
+    setPill((prev) =>
+      prev &&
+      prev.x === next.x &&
+      prev.y === next.y &&
+      prev.width === next.width &&
+      prev.height === next.height
+        ? prev
+        : next
+    );
+  };
+
+  useLayoutEffect(() => {
+    measure.current?.();
+  }, [value, itemsKey]);
+
+  useEffect(() => {
+    const handleResize = () => measure.current?.();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const Tag = asNav ? 'nav' : 'div';
+
+  return (
+    <Tag
+      ref={containerRef}
+      className={`mm-segmented ${className}`.trim()}
+      aria-label={ariaLabel}
+    >
+      {pill && pill.width > 0 && (
+        <span
+          className="mm-segmented-pill"
+          aria-hidden="true"
+          style={{
+            width: `${pill.width}px`,
+            height: `${pill.height}px`,
+            transform: `translate3d(${pill.x}px, ${pill.y}px, 0)`,
+          }}
+        />
+      )}
+      {normalized.map((item) => {
+        const active = item.value === value;
+        return (
+          <button
+            key={item.value}
+            ref={(node) => {
+              if (node) buttonRefs.current[item.value] = node;
+            }}
+            type="button"
+            className="mm-segmented-btn"
+            aria-current={mode === 'page' && active ? 'page' : undefined}
+            aria-pressed={mode === 'pressed' ? active : undefined}
+            onClick={() => onChange(item.value)}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </Tag>
+  );
+};
+
+export const AnimatedNumber = ({ value, className = '' }) => {
+  const numeric = typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  const [display, setDisplay] = useState(numeric);
+  const previousRef = useRef(numeric);
+
+  useEffect(() => {
+    const from = previousRef.current;
+    const to = numeric;
+    previousRef.current = to;
+    if (from === to) {
+      setDisplay(to);
+      return undefined;
+    }
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReduced || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      setDisplay(to);
+      return undefined;
+    }
+
+    const duration = 320;
+    const start = performance.now();
+    let frameId;
+
+    const tick = (now) => {
+      const elapsed = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - elapsed, 4);
+      setDisplay(Math.round(from + (to - from) * eased));
+      if (elapsed < 1) {
+        frameId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    frameId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [numeric]);
+
+  return <span className={`mm-tabular-num ${className}`.trim()}>{display}</span>;
+};
+
+export const OtpCodeInput = ({
+  id,
+  value = '',
+  length = 6,
+  disabled = false,
+  hasError = false,
+  onChange,
+}) => {
+  const generatedId = useId();
+  const inputId = id || generatedId;
+  const [focused, setFocused] = useState(false);
+  const digits = String(value || '').replace(/\D/g, '').slice(0, length);
+  const complete = digits.length === length;
+  const activeIndex = Math.min(digits.length, length - 1);
+
+  return (
+    <div
+      className={[
+        'mm-otp-field',
+        complete ? 'is-complete' : '',
+        hasError ? 'has-error mm-shake' : '',
+      ].filter(Boolean).join(' ')}
+    >
+      <input
+        id={inputId}
+        className="mm-otp-native-input"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        pattern="[0-9]{4,10}"
+        maxLength={length}
+        required
+        disabled={disabled}
+        value={digits}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onChange={(event) => {
+          const cleaned = event.target.value.replace(/\D/g, '').slice(0, length);
+          onChange?.(cleaned);
+        }}
+      />
+      <div className="mm-otp-slots" aria-hidden="true">
+        {Array.from({ length }, (_, index) => {
+          const char = digits[index] || '';
+          const isSlotActive = focused && index === activeIndex && !disabled;
+          return (
+            <span
+              key={index}
+              className={[
+                'mm-otp-slot',
+                char ? 'is-filled' : '',
+                isSlotActive ? 'is-active' : '',
+              ].filter(Boolean).join(' ')}
+            >
+              {char}
+            </span>
+          );
+        })}
+      </div>
     </div>
   );
 };
@@ -273,6 +630,7 @@ export const InputField = ({
   id,
   label,
   icon: Icon,
+  leftAdornment = null,
   value,
   onChange,
   placeholder,
@@ -281,6 +639,8 @@ export const InputField = ({
   success,
   maxLength,
   rightAdornment = null,
+  inputClassName = '',
+  wrapperClassName = '',
   ...props
 }) => {
   const generatedId = useId();
@@ -292,16 +652,17 @@ export const InputField = ({
     else if (success) className += ' input-success';
     if (rightAdornment) className += ' input-with-right-adornment';
     else if (success) className += ' input-with-success-icon';
+    if (inputClassName) className += ` ${inputClassName}`;
     return className;
   };
 
   return (
-    <div className="input-container">
+    <div className={`input-container${error ? ' mm-shake' : ''}`}>
       <label className="label" htmlFor={inputId}>
         {label}
       </label>
-      <div className="input-wrapper">
-        <Icon className={`input-icon ${error ? 'error' : success ? 'success' : ''}`} />
+      <div className={`input-wrapper ${wrapperClassName}`.trim()}>
+        {leftAdornment || (Icon && <Icon className={`input-icon ${error ? 'error' : success ? 'success' : ''}`} />)}
         <input
           id={inputId}
           type={type}
@@ -315,7 +676,11 @@ export const InputField = ({
         {rightAdornment ? (
           <div className="input-right-adornment">{rightAdornment}</div>
         ) : (
-          success && <CheckIcon className="success-icon" />
+          success && (
+            <span className="success-icon mm-check-badge-in" aria-hidden="true">
+              <AnimatedCheckIcon size={20} />
+            </span>
+          )
         )}
       </div>
       {error && (

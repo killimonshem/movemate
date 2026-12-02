@@ -1,0 +1,32 @@
+# Handoff notes (2026-12-02)
+
+Notes for anyone (human or agent) picking up the `codex/venue-setup` branch.
+
+## State
+- **Nothing is committed.** All production-hardening, screen feed, and attendant work is uncommitted on `codex/venue-setup`.
+- Verified at hand-off: 39 Jest tests and 6 function tests pass, `tests/neon-parking.test.mjs` passes against a fresh Postgres (001 → 002 → 003, with 003 run twice), ESLint is clean, and `npm run build` compiles.
+- Migrations must run in order. `003_production_hardening.sql` is written to run safely more than once; keep it that way.
+
+## Things that aren't obvious
+- **The database decides what each plan can do.** `parking_plan_limits` and `parking_venue_limits()` are the source of truth. `PLAN_LIMITS` in `src/parkingApi.js` only controls what the UI shows, so change both together.
+- **Only the operator can change a plan.** `set_parking_venue_plan` does it. `save_parking_venue` deliberately ignores any tier sent on edit. Stripe or billing isn't connected yet; the operator SQL is in `neon/README.md`.
+- **A lapsed trial falls back to Starter limits.** That happens in `parking_effective_tier`; no data is deleted.
+- **`reserve_parking_driver_move` returns an `outcome` column** (`not_found` / `cooldown` / `sent`). Every lookup counts toward the 60/hour/venue limit, including misses, so plates can't be guessed by trying them. Don't "optimise" misses out of the count.
+- **Cooldowns ignore failed texts**, so a failed send doesn't block a retry.
+- **Screen feed:** `GET /screen-feed?token=…` is public on purpose (ProPresenter can't send auth headers). The token is the only secret: it's returned to owners only and changes when the feed is set up again. The XML is escaped, and `PARKING_APP_URL` must be set or the RSS `<link>` falls back.
+- **`recent-moves` never returns phone numbers.** Keep it that way; staff see it on their phones.
+- **Analytics daily dates:** use `d.day::date::text`. Earlier code returned timestamps that the charts misread.
+- **Local Postgres on macOS:** start it with `-k ''` (TCP on localhost:55432 only). The default Unix socket path inside the scratch directory is too long.
+
+## Figma (file `WZ84wMgGElsOUgjyi6VHvX`)
+- Colours use the `v3 / Colour` variables: Light mode 45:4, Dark mode 45:5. Every screen has a Light and a Dark version.
+- **Gotcha:** cloning a frame drops paint opacity on tint fills that are bound to variables, and the loss only shows up in the *next* `use_figma` call. After cloning, repair the opacity by matching layers by name or path against the source.
+- **Gotcha:** text inside component instances on a fresh clone isn't reachable until the next call, so set those labels in a second call.
+- Cards use the `page` token, not `surface`, because `surface` is the same colour as the page background.
+- Screens must fit their frame without scrolling (1440×900, 768, 360×800, Duo 466×678 / 890×626). Tighten the layout; don't make frames taller.
+- **Not done:** tablet (768) Analytics frames. Desktop and mobile exist.
+
+## Open decisions (need the owner)
+- Billing provider and how the trial converts to paid.
+- Whether the 12-month retention purge runs on a schedule (Neon cron or an outside scheduler). The function exists, but nothing runs it yet.
+- When to commit or open a PR. The diff is large; splitting it into backend migration, frontend, and Figma-related docs would make review easier.

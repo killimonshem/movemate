@@ -713,7 +713,10 @@ const AdminDashboard = ({ adminToken, onBack, onLogout, onSessionExpired }) => {
                           </div>
                         </td>
                         <td className="phone-cell">
-                          <span className="phone-text">
+                          <span
+                            key={showPhoneNumbers ? 'shown' : 'masked'}
+                            className="phone-text mm-sensitive-number"
+                          >
                             {showPhoneNumbers ? reg.phone : maskPhoneNumber(reg.phone)}
                           </span>
                         </td>
