@@ -312,3 +312,20 @@ export async function syncDueIntegrations(pool) {
   }
   return { synced, checked: rows.length };
 }
+
+// Operator console: re-sync one venue now, whatever its auto-sync setting.
+export async function runOperatorSync(pool, venue, fail) {
+  const { rows: [row] } = await pool.query(
+    `select venue_id, credentials, access_expires_at, settings from public.parking_integrations where venue_id=$1 and provider=$2`,
+    [venue, PCO_PROVIDER]);
+  if (!row) fail(404, 'This venue hasn’t connected Planning Center.');
+  let result;
+  try {
+    const client = await pcoClient(pool, venue, row, fail);
+    result = await syncServiceTimes(pool, venue, client, row.settings || {});
+  } catch (error) {
+    result = { error: error.status === 401 ? 'Planning Center sign-in expired. Reconnect it.' : error.message || 'Sync failed.' };
+  }
+  await pool.query('select public.record_parking_integration_sync($1,$2,null,null,$3)', [venue, PCO_PROVIDER, JSON.stringify(result)]);
+  return result;
+}

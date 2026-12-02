@@ -11,6 +11,7 @@ import {
   sendSavedMove,
   verifyDeletion,
 } from './communications.mjs';
+import { runOperatorAction } from './operator.mjs';
 import { finishPcoConnect, isPcoCallback, runIntegrationAction, syncDueIntegrations } from './integrations.mjs';
 
 const cors = {
@@ -20,6 +21,25 @@ const cors = {
   'Cache-Control': 'no-store',
 };
 const integrationActions = new Set(['pco-connect', 'pco-options', 'pco-sync', 'pco-import-staff', 'pco-import-regulars', 'import-regulars']);
+// Feature flag that must be on for the venue before an action runs (operator kill switches).
+const actionFlags = {
+  register: 'registrations', 'driver-move': 'driver_moves', move: 'staff_moves', 'move-saved': 'staff_moves',
+  'bulk-move': 'bulk_messages', 'recent-moves': 'attendant_view', 'screen-feed': 'screen_feed', invite: 'staff_invites',
+  'pco-connect': 'planning_center', 'pco-options': 'planning_center', 'pco-sync': 'planning_center',
+  'pco-import-staff': 'planning_center', 'pco-import-regulars': 'member_import', 'import-regulars': 'member_import',
+};
+const flagMessages = {
+  registrations: 'Registration is paused at this venue. Please ask venue staff for help.',
+  driver_moves: 'Driver alerts are paused at this venue. Please ask venue staff for help.',
+};
+
+async function requireFeature(pool, action, venue) {
+  const key = actionFlags[action];
+  if (!key || typeof venue !== 'string' || !/^[0-9a-f-]{36}$/i.test(venue)) return;
+  const { rows: [row] } = await pool.query('select public.parking_feature_enabled($1,$2) as enabled', [venue, key]);
+  if (row && row.enabled === false) fail(403, flagMessages[key] || 'This feature is turned off for this venue. Contact MoveMate support.');
+}
+
 const publicActions = new Set(['resolve', 'register', 'driver-move', 'deletion-start', 'deletion-confirm']);
 const jwtOptions = { algorithms: ['EdDSA'], requiredClaims: ['sub', 'exp', 'iat'], maxTokenAge: '15m' };
 
@@ -32,6 +52,9 @@ async function screenFeed(pool, url) {
   const token = url.searchParams.get('t') || '';
   const { rows: [row] } = await pool.query('select public.parking_screen_feed($1) as feed', [token]);
   if (!row?.feed) return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+  const { rows: [flag] } = await pool.query(
+    `select public.parking_feature_enabled(id, 'screen_feed') as enabled from public.parking_venues where screen_feed_token = $1`, [token]);
+  if (flag?.enabled === false) row.feed.messages = [];
   const { name, messages: alerts } = row.feed;
   const format = url.searchParams.get('format');
   // Optional text shown when nothing needs to move, for tools that keep showing the last item.
@@ -374,6 +397,12 @@ export function createParkingHandler(pool, verify = neonVerifier()) {
         const body = await request.json().catch(() => null);
         if (!body || typeof body.action !== 'string') fail(400, 'Invalid request.');
         const user = publicActions.has(body.action) ? null : await authenticate(request, verify);
+        if (user) {
+          const { rows: [suspended] } = await pool.query('select 1 from public.parking_suspended_users where email = lower($1)', [user.email]);
+          if (suspended) fail(403, 'This account is suspended. Contact MoveMate support.');
+        }
+        if (body.action.startsWith('op-')) return reply(await runOperatorAction(pool, user, body, fail));
+        await requireFeature(pool, body.action, body.venue);
         if (integrationActions.has(body.action)) {
           if (typeof body.venue !== 'string') fail(400, 'Choose a venue.');
           return reply(await runIntegrationAction(pool, user, body, fail));

@@ -444,3 +444,35 @@
   font-weight: 700;
   padding: 0;
 }
+
+/* Operator console (/operator): dense tables and stat tiles for MoveMate staff. */
+.op-page { max-width: 1280px; }
+.op-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 0.75rem;
+}
+.op-stat { display: flex; flex-direction: column; gap: 0.25rem; }
+.op-stat strong { font-size: 1.6rem; }
+.op-stat-warn { box-shadow: inset 4px 0 0 #d99a00; }
+.op-stat-bad { box-shadow: inset 4px 0 0 #c62828; }
+.op-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.op-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.op-table th, .op-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.55rem 0.6rem;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.25);
+}
+.op-table th { font-weight: 700; white-space: nowrap; }
+.op-table input, .op-table select { min-width: 7rem; }
+.op-bad { color: #c62828; font-weight: 700; }
+.op-break { overflow-wrap: anywhere; word-break: break-word; }
+.op-dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1rem; margin: 0; }
+.op-dl dt { font-weight: 700; }
+.op-dl dd { margin: 0; overflow-wrap: anywhere; }
+.op-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1rem; }
+.op-tool { padding: 0.75rem; border: 1px solid rgba(127, 127, 127, 0.25); border-radius: 16px; }
+@media (max-width: 600px) {
+  .op-dl { grid-template-columns: 1fr; }
+}

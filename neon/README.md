@@ -10,6 +10,7 @@ The venue setup wizard (`/admin/setup`), venue operator console (`/admin/venues`
    - `psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f neon/migrations/002_venue_package_features.sql`
    - `psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f neon/migrations/003_production_hardening.sql`
    - `psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f neon/migrations/004_church_integrations.sql`
+   - `psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f neon/migrations/005_operator_console.sql`
    The function’s database role must be the migration owner. The migrations grant it access to the restricted `movemate_parking_web` role used for browser requests.
 3. Deploy the Neon Function with `npx neon@latest deploy --env .env` from the linked project. Set `PARKING_APP_URL` to your stable frontend origin, configure a verified Resend sender with `RESEND_API_KEY` and `PARKING_INVITE_FROM`, and configure the Twilio account, sender, and Verify service listed in `.env.example`. The deploy also configures the hourly `parking-contact-cleanup` cron trigger that purges expired visit phone numbers and stale verification records.
 4. In Neon Auth, enable the Magic Link plugin with signup enabled, configure production SMTP, add the frontend origin to trusted domains, and require verified email sign-in. See the [Magic Link setup](https://neon.com/docs/auth/guides/plugins/magic-link) and [production checklist](https://neon.com/docs/auth/production-checklist).
@@ -17,7 +18,7 @@ The venue setup wizard (`/admin/setup`), venue operator console (`/admin/venues`
 
 ## Verification
 
-- `npm run test:parking` decodes a generated QR PNG and—when `PARKING_TEST_DATABASE_URL` is pointed at a disposable Postgres database with `001`–`004` applied—runs the full end-to-end API + RLS + Twilio/Resend stub integration suite.
+- `npm run test:parking` decodes a generated QR PNG and—when `PARKING_TEST_DATABASE_URL` is pointed at a disposable Postgres database with `001`–`005` applied—runs the full end-to-end API + RLS + Twilio/Resend stub integration suite.
 - After deploying, open `/admin/setup`, publish a venue with an Overflow area, scan the Overflow poster from a second device, register a plate (confirming DVLA make/colour lookup), test a blocked-driver alert and staff move request, verify analytics + CSV export, add a special event closure, invite a second staff email, and verify `/parking/privacy` OTP deletion.
 
 ## Plans and billing
@@ -67,6 +68,30 @@ Owners use **/admin/venues → Integrations**.
 **Member list import (any ChMS):** owners upload a CSV exported from Church Center, ChurchSuite, Breeze, Elvanto or a spreadsheet. Columns are detected by name (plate/registration, mobile/phone, name or first/last). Up to 2,000 rows per import; invalid plates and non-UK mobiles are counted and skipped.
 
 **Consent:** both imports require the owner to confirm that the people listed agreed to receive parking texts. Each imported row records who imported it and when (`parking_saved_vehicles.source`, `imported_by`, `imported_at`). Imported regulars can be removed in bulk from the Integrations tab, and drivers can still remove themselves at `/parking/privacy`.
+
+## Operator console (`/operator`)
+
+For MoveMate staff. Set `PARKING_OPERATOR_EMAILS` on the function (comma-separated) and redeploy; those emails become operator admins the first time they sign in at `/operator` with the normal email link. Add more operators from the console's **Operators** tab, or in SQL: `insert into public.parking_operators (email, role) values ('name@example.com', 'support');`
+
+| Area | What you can do |
+|---|---|
+| Overview | Platform counts, failed texts, integration errors, trials ending soon, which service keys are missing |
+| Venues | Search every venue; **Create account** (new venue on any plan + owner invite link); open a venue |
+| Venue → Plan & limits | Change plan/status/trial length; override any single limit (e.g. extra staff seats) |
+| Venue → Features | Force a feature on/off for one venue, with a reason |
+| Venue → People | Add owner or staff accounts (skips the staff limit), resend/cancel invites, change roles, remove members |
+| Venue → Activity | Recent texts with Twilio ids, visits (phones masked), special hours, operator changes |
+| Venue → Tools | Join the venue as owner/staff to reproduce issues, reset the driver alert limit, clear screens, re-sync or disconnect Planning Center, end all visits, archive/restore |
+| Users | Everyone with a venue, invite or operator role (plus all Neon Auth sign-ups when the `neon_auth` table is readable); suspend/restore; remove from all venues |
+| Feature flags | Default on/off for every venue, with override counts |
+| Activity | Failed texts and sync errors across all venues, full operator audit log |
+| Operators | Add/remove operators; send a test SMS |
+
+**Roles:** admin can do everything. Support can read everything and use safe fixes (clear screen, reset limits, re-sync, resend invites).
+
+**Feature flags** are kill switches on top of plans: a feature runs only if the plan includes it and its flag is on. They're enforced in the function for registrations, driver alerts, staff texts, bulk messages, the attendant view, the screen feed, invites, Planning Center and imports. Flags: `registrations`, `driver_moves`, `staff_moves`, `bulk_messages`, `attendant_view`, `screen_feed`, `planning_center`, `member_import`, `staff_invites`. Add one with an insert into `parking_feature_flags` and a line in `actionFlags` in `parking.mjs`.
+
+**Suspended accounts** get a 403 on every signed-in action. Every operator change is written to `parking_operator_audit`. Phone numbers are always masked in the console.
 
 ## Data retention
 

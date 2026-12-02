@@ -11,7 +11,7 @@ function sendTwilio(path, params) {
   });
 }
 
-async function dispatchTwilioSms(to, body) {
+export async function dispatchTwilioSms(to, body) {
   const service = process.env.TWILIO_MESSAGING_SERVICE_SID;
   const sender = process.env.TWILIO_FROM_NUMBER || process.env.TWILIO_PHONE_NUMBER;
   let status = 'failed';

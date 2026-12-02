@@ -25,13 +25,20 @@ Notes for anyone (human or agent) picking up the `codex/venue-setup` branch.
 - The Planning Center API shapes (plans → plan_times, People `include=phone_numbers,field_data`) are mocked in tests, not tried against a live account. Test with a real Planning Center sandbox before launch.
 - Proclaim/MediaShout/EasyWorship guidance is based on not finding any RSS or web text feature in their docs; confirm with those vendors.
 
+## Operator console (migration 005)
+- Code: `neon/functions/operator.mjs`, `src/components/OperatorConsole.js`, route `/operator`, tests `tests/neon-operator.test.mjs` and `src/components/OperatorConsole.test.js`.
+- Operator actions are `op-*`, run on the function's own pool (sees every venue). `runOperatorAction` checks the caller is an operator first and support-role writes are limited to `SUPPORT_WRITES`. Keep every new write calling `audit()`.
+- "Create account" can't create a Neon Auth user directly (sign-in is email magic link); it creates the venue and an owner invite, and accepting the invite makes them owner (`parking_invites.role`, new in 005).
+- The Users list reads `neon_auth."user"` or `neon_auth.users_sync` if present; column names are picked defensively because they differ between Neon Auth versions. Check it against the real project.
+- `parking_venue_limits()` now merges `parking_venues.limit_overrides` over the plan.
+
 ## Figma (file `WZ84wMgGElsOUgjyi6VHvX`)
 - Colours use the `v3 / Colour` variables: Light mode 45:4, Dark mode 45:5. Every screen has a Light and a Dark version.
 - **Gotcha:** cloning a frame drops paint opacity on tint fills that are bound to variables, and the loss only shows up in the *next* `use_figma` call. After cloning, repair the opacity by matching layers by name or path against the source.
 - **Gotcha:** text inside component instances on a fresh clone isn't reachable until the next call, so set those labels in a second call.
 - Cards use the `page` token, not `surface`, because `surface` is the same colour as the page background.
 - Screens must fit their frame without scrolling (1440×900, 768, 360×800, Duo 466×678 / 890×626). Tighten the layout; don't make frames taller.
-- **Not done:** tablet (768) Analytics frames, and no Figma screens yet for the Integrations tab or the Screens software picker.
+- **Not done:** tablet (768) Analytics frames, and no Figma screens yet for the Integrations tab, the Screens software picker or the operator console.
 
 ## Open decisions (need the owner)
 - Billing provider and how the trial converts to paid.

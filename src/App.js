@@ -5,6 +5,7 @@ import './styles/motion.css';
 import { AdminLogin, AdminDashboard } from './AdminDashboard';
 import VenueSetup from './components/VenueSetup';
 import ParkingDashboard from './components/ParkingDashboard';
+import OperatorConsole from './components/OperatorConsole';
 import ParkingAttendant from './components/ParkingAttendant';
 import ParkingArrival, { ParkingPrivacy } from './components/ParkingArrival';
 import { parkingCommunication, parkingRequest, VENUE_PACKAGES } from './parkingApi';
@@ -1100,6 +1101,7 @@ const App = () => {
   if (pathname === '/admin/setup') return <VenueSetup />;
   if (pathname === '/admin/venues') return <ParkingDashboard />;
   if (pathname === '/attendant') return <ParkingAttendant />;
+  if (pathname === '/operator') return <OperatorConsole />;
   if (pathname === '/parking/privacy') return <ParkingPrivacy />;
   if (pathname.startsWith('/park/')) {
     const parts = pathname.split('/').slice(2);

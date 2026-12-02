@@ -14,6 +14,7 @@ export default defineConfig({
         PCO_CLIENT_ID: { value: process.env.PCO_CLIENT_ID || undefined, required: false, onUndefined: 'skip' },
         PCO_CLIENT_SECRET: { value: process.env.PCO_CLIENT_SECRET || undefined, required: false, onUndefined: 'skip' },
         PARKING_FUNCTION_URL: { value: process.env.PARKING_FUNCTION_URL || undefined, required: false, onUndefined: 'skip' },
+        PARKING_OPERATOR_EMAILS: { value: process.env.PARKING_OPERATOR_EMAILS || undefined, required: false, onUndefined: 'skip' },
         TWILIO_ACCOUNT_SID: { value: process.env.TWILIO_ACCOUNT_SID || undefined, required: false, onUndefined: 'skip' },
         TWILIO_AUTH_TOKEN: { value: process.env.TWILIO_AUTH_TOKEN || undefined, required: false, onUndefined: 'skip' },
         TWILIO_FROM_NUMBER: { value: process.env.TWILIO_FROM_NUMBER || undefined, required: false, onUndefined: 'skip' },
