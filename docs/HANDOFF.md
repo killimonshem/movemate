@@ -38,7 +38,10 @@ Notes for anyone (human or agent) picking up the `codex/venue-setup` branch.
 - **Gotcha:** text inside component instances on a fresh clone isn't reachable until the next call, so set those labels in a second call.
 - Cards use the `page` token, not `surface`, because `surface` is the same colour as the page background.
 - Screens must fit their frame without scrolling (1440×900, 768, 360×800, Duo 466×678 / 890×626). Tighten the layout; don't make frames taller.
-- **Not done:** tablet (768) Analytics frames, and no Figma screens yet for the Integrations tab, the Screens software picker or the operator console.
+- Section 12 (desktop, y≈24716) holds the Integrations tab, the Screens open-feed picker and 10 operator console screens, Light and Dark. Tablet/mobile versions of Integrations and the open-feed picker are in their own sections; the operator console is desktop-only (it's for MoveMate staff at a desk).
+- Every venue sidebar and nav drawer now has an Integrations item.
+- **Gotcha:** rebinding fills on a nav item in a freshly cloned frame rendered it solid black. Swap in a cloned nav item that already has the right style instead.
+- **Not done:** tablet (768) Analytics frames.
 
 ## Open decisions (need the owner)
 - Billing provider and how the trial converts to paid.
