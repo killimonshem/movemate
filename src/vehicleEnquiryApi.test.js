@@ -1,6 +1,8 @@
-jest.mock('node-fetch', () => jest.fn());
-
-const fetch = require('node-fetch');
+/**
+ * @jest-environment node
+ */
+const fetch = jest.fn();
+global.fetch = fetch;
 const handler = require('../api/vehicle-enquiry');
 
 function createMockRes() {

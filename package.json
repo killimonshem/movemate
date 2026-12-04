@@ -5,11 +5,9 @@
   "dependencies": {
     "@neon/functions": "^0.11.0",
     "@neon/neon-js": "^0.10.2",
-    "@supabase/supabase-js": "^2.50.3",
     "dotenv": "^17.2.0",
     "express": "^5.1.0",
     "jose": "^6.2.18",
-    "node-fetch": "^2.7.0",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",

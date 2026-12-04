@@ -1,5 +1,4 @@
-const fetch = require('node-fetch');
-
+// Uses Node's built-in fetch (Node 18+), matching the Neon functions.
 module.exports = async function handler(req, res) {
   // Enable CORS
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -55,9 +54,10 @@ module.exports = async function handler(req, res) {
       headers: {
         'Content-Type': 'application/json',
         'x-api-key': process.env.DVLA_API_KEY,
-        'User-Agent': 'node-fetch'
+        'User-Agent': 'MoveMate'
       },
       body: JSON.stringify({ registrationNumber }),
+      signal: AbortSignal.timeout(10000),
     });
 
     const rawText = await response.text();
