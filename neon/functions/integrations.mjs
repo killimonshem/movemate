@@ -100,8 +100,17 @@ export async function finishPcoConnect(pool, url) {
   }
 }
 
+// Only ever calls Planning Center: pagination links come from the API response, so an absolute URL
+// is accepted only on the API's own origin, otherwise the bearer token could be sent elsewhere.
+export function pcoUrl(path) {
+  const url = new URL(String(path), PCO_API);
+  if (url.origin !== PCO_API) throw Object.assign(new Error('Planning Center returned an unexpected link.'), { status: 502 });
+  return url;
+}
+
 async function pcoGet(accessToken, path) {
-  const response = await fetch(path.startsWith('http') ? path : PCO_API + path, {
+  const response = await fetch(pcoUrl(path), {
+    redirect: 'error',
     headers: { Authorization: 'Bearer ' + accessToken },
     signal: AbortSignal.timeout(15000),
   });
@@ -242,7 +251,7 @@ export async function runIntegrationAction(pool, user, body, fail) {
     case 'pco-import-staff': {
       if (!/^[0-9]{1,15}$/.test(String(body.list))) fail(400, 'Choose a Planning Center list.');
       const { client } = await ownerClient(pool, user, venue, fail);
-      const people = await client.all('/people/v2/lists/' + body.list + '/people?include=emails&per_page=100', 50);
+      const people = await client.all('/people/v2/lists/' + String(body.list) + '/people?include=emails&per_page=100', 50);
       const map = includedMap(people.included);
       const result = { invited: 0, skipped: 0, errors: [] };
       for (const person of people.data) {
@@ -282,7 +291,7 @@ export async function runIntegrationAction(pool, user, body, fail) {
     }
     case 'import-regulars': {
       if (!Array.isArray(body.rows)) fail(400, 'Upload a list of regulars.');
-      const rows = body.rows.slice(0, 2001).map((item) => ({
+      const rows = body.rows.slice(0, 2001).filter((item) => item && typeof item === 'object').map((item) => ({
         plate: String(item?.plate ?? '').slice(0, 20), phone: String(item?.phone ?? '').slice(0, 30), label: String(item?.label ?? '').slice(0, 80),
       }));
       const { rows: [row] } = await pool.query('select public.import_parking_regulars($1,$2,$3,$4::jsonb,$5) as result',

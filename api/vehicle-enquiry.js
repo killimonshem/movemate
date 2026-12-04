@@ -5,6 +5,7 @@ module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
 
   // Handle preflight requests
   if (req.method === 'OPTIONS') {
@@ -69,7 +70,9 @@ module.exports = async function handler(req, res) {
         if (response.ok) {
           return res.status(502).json({ error: 'Invalid response from DVLA service' });
         }
-        return res.status(response.status).json({ message: rawText });
+        // Never reflect the upstream body: it is untrusted and may not be JSON-safe content.
+        return res.status(response.status >= 400 && response.status < 600 ? response.status : 502)
+          .json({ message: 'DVLA service returned an error' });
       }
     } else {
       data = response.ok ? {} : { message: 'Empty response from DVLA service' };
@@ -78,7 +81,8 @@ module.exports = async function handler(req, res) {
     // Return the same status and data from DVLA
     return res.status(response.status).json(data);
   } catch (err) {
-    console.error('Proxy error:', err);
+    // Log the error type only: messages can carry upstream or user-controlled text.
+    console.error('Proxy error:', err && err.name);
     return res.status(500).json({ error: 'Failed to contact DVLA service' });
   }
 };

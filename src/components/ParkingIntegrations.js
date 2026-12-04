@@ -172,7 +172,12 @@ function PlanningCenter({ venue, status, specialHours, onChanged }) {
         <button type="button" className="pk-primary" disabled={Boolean(busy)}
           onClick={() => act('connect', async () => {
             const { url } = await parkingRequest('pco-connect', { venue: venue.id });
-            window.location.assign(url);
+            // Only leave the app for Planning Center's own consent page.
+            const target = new URL(url);
+            if (target.protocol !== 'https:' || target.hostname !== 'api.planningcenteronline.com') {
+              throw new Error('Planning Center returned an unexpected sign-in link.');
+            }
+            window.location.assign(target.href);
           }, 'Opening Planning Center…')}>Connect Planning Center</button>
         {notice.error && <Toast message={notice.error} type="error" onClose={() => setNotice({})} />}
       </article>

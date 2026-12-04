@@ -127,6 +127,6 @@ describe('api/vehicle-enquiry handler', () => {
     const res = createMockRes();
     await handler({ method: 'POST', body: { registrationNumber: 'XY19ABC' } }, res);
     expect(res.statusCode).toBe(502);
-    expect(res.body).toEqual({ message: '<html>Bad Gateway</html>' });
+    expect(res.body).toEqual({ message: 'DVLA service returned an error' });
   });
 });

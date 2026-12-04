@@ -19,6 +19,7 @@ const cors = {
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type',
   'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
 };
 const integrationActions = new Set(['pco-connect', 'pco-options', 'pco-sync', 'pco-import-staff', 'pco-import-regulars', 'import-regulars']);
 // Feature flag that must be on for the venue before an action runs (operator kill switches).
@@ -43,6 +44,24 @@ async function requireFeature(pool, action, venue) {
 const publicActions = new Set(['resolve', 'register', 'driver-move', 'deletion-start', 'deletion-confirm']);
 const jwtOptions = { algorithms: ['EdDSA'], requiredClaims: ['sub', 'exp', 'iat'], maxTokenAge: '15m' };
 
+// Drops control characters (bar newline) so feed text cannot smuggle terminal or XML control bytes.
+function plainText(text, max) {
+  return String(text).replace(/[\u0000-\u0009\u000B-\u001F\u007F]/g, '').slice(0, max);
+}
+
+// Keeps only the DVLA fields the app shows, as short scalars, so a registration cannot store arbitrary JSON.
+const vehicleFields = { make: 'string', model: 'string', colour: 'string', fuelType: 'string', yearOfManufacture: 'number', engineCapacity: 'number' };
+export function cleanVehicleData(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const clean = {};
+  for (const [key, type] of Object.entries(vehicleFields)) {
+    const field = value[key];
+    if (type === 'string' && typeof field === 'string' && field.trim()) clean[key] = plainText(field.trim(), 40);
+    if (type === 'number' && Number.isFinite(field) && field >= 0 && field < 100000) clean[key] = Math.round(field);
+  }
+  return Object.keys(clean).length ? clean : null;
+}
+
 function escapeXml(text) {
   return String(text).replace(/[<>&'"]/g, (char) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[char]));
 }
@@ -58,7 +77,7 @@ async function screenFeed(pool, url) {
   const { name, messages: alerts } = row.feed;
   const format = url.searchParams.get('format');
   // Optional text shown when nothing needs to move, for tools that keep showing the last item.
-  const empty = (url.searchParams.get('empty') || '').slice(0, 120);
+  const empty = plainText(url.searchParams.get('empty') || '', 120);
   const messages = alerts.length || !empty ? alerts : [empty];
   const now = new Date();
   if (format === 'json') {
@@ -67,8 +86,8 @@ async function screenFeed(pool, url) {
   if (format === 'html') return overlayPage(name, url);
   if (format === 'txt') {
     // &sep= joins everything onto one line for scrolling tickers, e.g. &sep=%20%E2%80%A2%20
-    const sep = url.searchParams.has('sep') ? url.searchParams.get('sep').slice(0, 10) : '\n';
-    return new Response(messages.join(sep), {
+    const sep = url.searchParams.has('sep') ? plainText(url.searchParams.get('sep'), 10) : '\n';
+    return new Response(messages.map((message) => plainText(message, 500)).join(sep), {
       headers: { ...cors, 'Content-Type': 'text/plain; charset=utf-8' },
     });
   }
@@ -92,6 +111,11 @@ async function screenFeed(pool, url) {
 
 // Browser-source overlay for OBS, vMix, EasyWorship's web browser, and other tools that show a web page.
 // Transparent by default; polls the JSON feed so the page never flashes.
+// JSON for an inline <script>: escapes characters that could close the script element or start markup.
+function scriptJson(value) {
+  return JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
+}
+
 function overlayPage(name, url) {
   const solid = url.searchParams.get('bg') === 'black';
   const lowerThird = url.searchParams.get('style') !== 'full';
@@ -105,11 +129,17 @@ function overlayPage(name, url) {
     '#alerts{position:absolute;left:4vw;right:4vw;' + (lowerThird ? 'bottom:6vh' : 'top:50%;transform:translateY(-50%)') + ';display:flex;flex-direction:column;gap:1.5vh}' +
     '.alert{background:rgba(0,0,0,.78);color:#fff;border-left:1vw solid #ffd400;padding:2vh 2.5vw;font-size:' + (lowerThird ? '4.5vh' : '7vh') + ';font-weight:700;line-height:1.2;text-shadow:0 2px 6px #000}' +
     '</style></head><body><div id="alerts" aria-live="polite"></div><script>' +
-    'var feed=' + JSON.stringify(json.toString()) + ',box=document.getElementById("alerts");' +
+    'var feed=' + scriptJson(json.toString()) + ',box=document.getElementById("alerts");' +
     'function draw(list){box.textContent="";list.forEach(function(text){var d=document.createElement("div");d.className="alert";d.textContent=text;box.appendChild(d);});}' +
     'function poll(){fetch(feed,{cache:"no-store"}).then(function(r){return r.ok?r.json():{messages:[]};}).then(function(d){draw(d.messages||[]);}).catch(function(){}).then(function(){setTimeout(poll,5000);});}' +
     'poll();</script></body></html>';
-  return new Response(html, { headers: { ...cors, 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex' } });
+  return new Response(html, { headers: {
+    ...cors, 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex',
+    // Inline script and style are the page itself; it may only fetch its own feed and cannot be framed into forms.
+    'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src " +
+      url.origin + "; base-uri 'none'; form-action 'none'",
+    'Referrer-Policy': 'no-referrer',
+  } });
 }
 
 function fail(status, message) {
@@ -169,7 +199,8 @@ async function run(db, user, body) {
       return row.result;
     }
     case 'register': {
-      const vehicleData = body.vehicleData && typeof body.vehicleData === 'object' ? JSON.stringify(body.vehicleData) : null;
+      const vehicle = cleanVehicleData(body.vehicleData);
+      const vehicleData = vehicle ? JSON.stringify(vehicle) : null;
       const { rows: [row] } = await db.query(
         'select public.register_parking_visit($1,$2,$3,$4,$5,$6,$7::jsonb) as expires_at',
         [venue, area, body.plate, body.phone, body.consent === true, body.save === true, vehicleData],
