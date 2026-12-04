@@ -36,7 +36,7 @@ This document details all bugs, security vulnerabilities, broken workflows, buil
 
 4. **Missing local API dev middleware for `/api/*`**
    - **Root Cause**: Calling `/api/vehicle-enquiry` under `npm start` failed because CRA had no proxy or middleware mounting Vercel's `api/*.js` handlers locally.
-   - **Fix**: Added `src/setupProxy.js` using `express.json()` and `dotenv` to mount `/api/vehicle-enquiry`, `/api/test`, and `/api/simple-test` during `npm start`.
+   - **Fix**: Added `src/setupProxy.js` using `express.json()` and `dotenv` to mount `/api/vehicle-enquiry` (the `/api/test` diagnostics were later removed) during `npm start`.
 
 5. **Vercel SPA catch-all intercepting public assets**
    - **Root Cause**: `vercel.json` only whitelisted `/static/(.*)` before routing `/(.*)` to `/index.html`, causing `/manifest.json`, `/favicon.ico`, `/robots.txt`, `/logo192.png`, and `/logo512.png` to return HTML in production.

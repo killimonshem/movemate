@@ -5,17 +5,14 @@
   "dependencies": {
     "@neon/functions": "^0.11.0",
     "@neon/neon-js": "^0.10.2",
-    "@supabase/supabase-js": "^2.50.3",
     "dotenv": "^17.2.0",
     "express": "^5.1.0",
     "jose": "^6.2.18",
-    "node-fetch": "^2.7.0",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "react-scripts": "^5.0.1",
-    "web-vitals": "^2.1.4"
+    "react-scripts": "^5.0.1"
   },
   "devDependencies": {
     "@neon/config": "^1.14.8",
@@ -36,7 +33,7 @@
     "test": "react-scripts test",
     "test:functions": "node --test tests/edge-functions.test.js",
     "eject": "react-scripts eject",
-    "test:parking": "node --test tests/neon-parking.test.mjs tests/neon-integrations.test.mjs tests/neon-operator.test.mjs"
+    "test:parking": "node --test tests/neon-parking.test.mjs tests/neon-integrations.test.mjs tests/neon-operator.test.mjs tests/injection-hardening.test.mjs"
   },
   "eslintConfig": {
     "extends": [

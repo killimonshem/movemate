@@ -1132,19 +1132,5 @@ const App = () => {
   return <>{renderView()}</>;
 };
 
-export {
-  BackButton,
-  InputField,
-  LockIcon,
-  ArrowRightIcon,
-  SearchIcon,
-  RefreshIcon,
-  SendIcon,
-  SettingsIcon,
-  CarIcon,
-  AlertIcon,
-  Toast,
-  Modal,
-};
 
 export default App;

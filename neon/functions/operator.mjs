@@ -94,8 +94,10 @@ async function authUsers(pool) {
   // Neon Auth keeps users in the neon_auth schema; the table name differs between versions.
   const { rows: [found] } = await pool.query(
     `select coalesce(to_regclass('neon_auth."user"'), to_regclass('neon_auth.users_sync'))::text as name`);
-  if (!found?.name) return null;
-  const { rows } = await pool.query(`select to_jsonb(u) as row from ${found.name} u limit 5000`);
+  // Identifiers cannot be bound as parameters, so only the two known table names are ever interpolated.
+  const table = { 'neon_auth."user"': 'neon_auth."user"', 'neon_auth.users_sync': 'neon_auth.users_sync' }[found?.name];
+  if (!table) return null;
+  const { rows } = await pool.query(`select to_jsonb(u) as row from ${table} u limit 5000`);
   return rows.map(({ row }) => ({
     id: row.id,
     email: (row.email || row.raw_json?.primary_email || '').toLowerCase(),
@@ -138,7 +140,8 @@ async function read(pool, action, body, fail) {
       return { counts, expiring, config };
     }
     case 'op-venues': {
-      const search = '%' + String(body.search || '').slice(0, 80).toLowerCase() + '%';
+      // Escape LIKE wildcards so a search for "%" or "_" matches literally rather than everything.
+      const search = '%' + String(body.search || '').slice(0, 80).toLowerCase().replace(/[\\%_]/g, '\\$&') + '%';
       const { rows } = await pool.query(
         `select ${venueColumns} from public.parking_venues v
          where (lower(v.name) like $1 or v.id::text like $1 or exists (
