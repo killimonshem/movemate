@@ -180,7 +180,32 @@ async function run(db, user, body) {
     case 'save-venue': {
       const { rows: [row] } = await db.query('select public.save_parking_venue($1,$2,$3,$4) as venue',
         [action === 'publish' ? body.draftId : null, action === 'save-venue' ? venue : null, body.settings, JSON.stringify(body.areas)]);
+      if (action === 'publish') {
+        await db.query('select public.delete_parking_draft()');
+      }
       return row.venue;
+    }
+    case 'draft': {
+      const { rows: [row] } = await db.query(
+        'select draft_id, payload, updated_at from public.parking_venue_drafts where user_id = $1',
+        [user.id],
+      );
+      return row || null;
+    }
+    case 'save-draft': {
+      if (!body.payload || typeof body.payload !== 'object' || Array.isArray(body.payload)) {
+        fail(400, 'Draft payload must be a JSON object.');
+      }
+      const draftId = typeof body.draftId === 'string' && /^[0-9a-f-]{36}$/i.test(body.draftId) ? body.draftId : null;
+      const { rows: [row] } = await db.query(
+        'select public.save_parking_draft($1,$2::jsonb) as draft',
+        [draftId, JSON.stringify(body.payload)],
+      );
+      return row.draft;
+    }
+    case 'delete-draft': {
+      await db.query('select public.delete_parking_draft()');
+      return { ok: true };
     }
     case 'venues': {
       const { rows } = await db.query(

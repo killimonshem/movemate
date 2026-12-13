@@ -17,7 +17,7 @@ test('a QR PNG scans into the stable public venue and area route', async () => {
 });
 
 test('owner publishes, driver registers, staff actions are scoped, and saved details outlive the visit', {
-  skip: dbUrl ? false : 'Set PARKING_TEST_DATABASE_URL to a disposable Postgres database with the Neon migrations (001-003) applied.',
+  skip: dbUrl ? false : 'Set PARKING_TEST_DATABASE_URL to a disposable Postgres database with the Neon migrations (001-007) applied.',
 }, async (t) => {
   const pool = new pg.Pool({ connectionString: dbUrl });
   t.after(() => pool.end());
@@ -287,4 +287,167 @@ test('owner publishes, driver registers, staff actions are scoped, and saved det
   assert.ok(Date.parse(closed.next_opening) > Date.now());
   await call('register', registration, undefined, 400);
   assert.ok(provider.mock.callCount() >= 5);
+});
+
+test('admin redesign and backend polish: drafts, owner roles, masked phones, chosen-visit bulk and {area} templates', {
+  skip: dbUrl ? false : 'Set PARKING_TEST_DATABASE_URL to a disposable Postgres database with the Neon migrations (001-007) applied.',
+}, async (t) => {
+  const pool = new pg.Pool({ connectionString: dbUrl });
+  t.after(() => pool.end());
+
+  const origin = 'https://neon-auth.example';
+  const env = {
+    NEON_AUTH_BASE_URL: origin + '/neondb/auth',
+    NEON_AUTH_JWKS_URL: origin + '/neondb/auth/.well-known/jwks.json',
+    PARKING_APP_URL: 'https://parking.example',
+    PARKING_INVITE_FROM: 'MoveMate <parking@example.com>',
+    RESEND_API_KEY: 'test-only',
+    TWILIO_ACCOUNT_SID: 'ACtest',
+    TWILIO_AUTH_TOKEN: 'test-only',
+    TWILIO_FROM_NUMBER: '+447700900000',
+  };
+  const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+
+  const { publicKey, privateKey } = await generateKeyPair('EdDSA');
+  const key = { ...await exportJWK(publicKey), kid: 'test-key-2', alg: 'EdDSA', use: 'sig' };
+  let inviteLink;
+  const sentSms = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const hostname = new URL(url).hostname;
+    if (hostname === 'neon-auth.example') return Response.json({ keys: [key] });
+    if (hostname === 'api.resend.com') {
+      inviteLink = JSON.parse(options.body).text.split('\n\n')[1];
+      return Response.json({ id: 'email-test-2' });
+    }
+    if (hostname === 'api.twilio.com') {
+      sentSms.push(Object.fromEntries(options.body));
+      return Response.json({ sid: 'SMtest2' });
+    }
+    throw new Error('Unexpected provider: ' + hostname);
+  });
+
+  const handler = createParkingHandler(pool);
+  async function token(id, email) {
+    return new SignJWT({ email, emailVerified: true, banned: false })
+      .setProtectedHeader({ alg: 'EdDSA', kid: 'test-key-2' })
+      .setSubject(id).setIssuer(origin).setAudience(origin)
+      .setIssuedAt().setExpirationTime('15m').sign(privateKey);
+  }
+  async function call(action, values = {}, bearer, status = 200) {
+    const response = await handler.fetch(new Request('https://parking-api.example/', {
+      method: 'POST', body: JSON.stringify({ ...values, action }),
+      headers: bearer ? { Authorization: 'Bearer ' + bearer } : {},
+    }));
+    const result = await response.json();
+    assert.equal(response.status, status, action + ': ' + JSON.stringify(result));
+    return result;
+  }
+
+  const ownerId = 'owner2-' + randomUUID();
+  const ownerEmail = ownerId + '@example.com';
+  const coOwnerId = 'coowner-' + randomUUID();
+  const coOwnerEmail = coOwnerId + '@example.com';
+  const owner = await token(ownerId, ownerEmail);
+  const coOwner = await token(coOwnerId, coOwnerEmail);
+
+  // Server-side setup drafts: save, read, isolate per user, delete, and clear on publish.
+  assert.equal(await call('draft', {}, owner), null);
+  const draftId = randomUUID();
+  const savedDraft = await call('save-draft', {
+    draftId,
+    payload: { name: 'Harbour Hall', step: 2, reached: 2, areas: [{ name: 'East Lot' }] },
+  }, owner);
+  assert.equal(savedDraft.draft_id, draftId);
+  assert.equal(savedDraft.payload.name, 'Harbour Hall');
+  assert.equal((await call('draft', {}, owner)).payload.name, 'Harbour Hall');
+  assert.equal(await call('draft', {}, coOwner), null, 'drafts are isolated per user');
+  await call('save-draft', { payload: 'not-an-object' }, owner, 400);
+  await call('delete-draft', {}, owner);
+  assert.equal(await call('draft', {}, owner), null);
+
+  await call('save-draft', { draftId, payload: { name: 'Harbour Hall', step: 3, reached: 3 } }, owner);
+  const venue = await call('publish', {
+    draftId,
+    settings: {
+      name: 'Harbour Hall',
+      visit_expiry: 'duration',
+      allow_saved_details: true,
+      allow_driver_move_requests: true,
+      package_tier: 'venue',
+      sms_template: 'Move {plate} in {area} at {venue}.',
+    },
+    areas: [{ name: 'East Lot' }, { name: 'West Lot' }],
+  }, owner);
+  assert.equal(await call('draft', {}, owner), null, 'publishing clears the server-side draft');
+
+  const venueData = await call('venue', { venue }, owner);
+  const eastArea = venueData.areas.find((a) => a.name === 'East Lot').id;
+  const westArea = venueData.areas.find((a) => a.name === 'West Lot').id;
+
+  // Register two vehicles in different areas; verify phone_last3, summary.area_counts and last_visit_at.
+  const phone1 = '+447700910123';
+  const phone2 = '+447700910456';
+  await call('register', { venue, area: eastArea, plate: 'EA11AAA', phone: phone1, consent: true, save: true });
+  await call('register', { venue, area: westArea, plate: 'WE22BBB', phone: phone2, consent: true, save: false });
+
+  const afterReg = await call('venue', { venue }, owner);
+  assert.ok(afterReg.summary.last_visit_at);
+  assert.equal(afterReg.summary.area_counts[eastArea], 1);
+  assert.equal(afterReg.summary.area_counts[westArea], 1);
+
+  const active = await call('registrations', { venue, category: 'active' }, owner);
+  const eastVisit = active.find((v) => v.plate === 'EA11AAA');
+  const westVisit = active.find((v) => v.plate === 'WE22BBB');
+  assert.equal(eastVisit.phone_last3, '123');
+  assert.equal(westVisit.phone_last3, '456');
+  assert.equal(Object.hasOwn(eastVisit, 'phone'), false);
+
+  // {area} substitution in staff move, driver-initiated move, bulk chosen-visits, and saved-vehicle move.
+  await call('move', { venue, visit: eastVisit.id }, owner);
+  assert.equal(sentSms.at(-1).Body, 'Move EA11AAA in East Lot at Harbour Hall.');
+
+  await call('driver-move', { venue, plate: 'WE22BBB' });
+  assert.equal(sentSms.at(-1).Body, 'Move WE22BBB in West Lot at Harbour Hall.');
+
+  const bulkChosen = await call('bulk-move', {
+    venue,
+    visits: [westVisit.id],
+    message: '{venue}: Please leave {area} ({plate}).',
+  }, owner);
+  assert.deepEqual(bulkChosen, { ok: true, total: 1, sent: 1, failed: 0 });
+  assert.equal(sentSms.at(-1).Body, 'Harbour Hall: Please leave West Lot (WE22BBB).');
+
+  // Saved move while active visit exists fills {area}; once visit ends, falls back to "the car park".
+  await pool.query("update public.parking_move_requests set created_at=now()-interval '3 minutes' where venue_id=$1", [venue]);
+  await call('move-saved', { venue, plate: 'EA11AAA' }, owner);
+  assert.equal(sentSms.at(-1).Body, 'Move EA11AAA in East Lot at Harbour Hall.');
+
+  await call('end-visit', { venue, visit: eastVisit.id }, owner);
+  await pool.query("update public.parking_move_requests set created_at=now()-interval '3 minutes' where venue_id=$1", [venue]);
+  await call('move-saved', { venue, plate: 'EA11AAA' }, owner);
+  assert.equal(sentSms.at(-1).Body, 'Move EA11AAA in the car park at Harbour Hall.');
+
+  // Owner invites, role changes, and last-owner protection.
+  await call('set-role', { venue, user: ownerId, role: 'staff' }, owner, 400);
+  await call('invite', { venue, email: coOwnerEmail, role: 'owner' }, owner);
+  const ownerInviteToken = new URL(inviteLink).searchParams.get('invite');
+  assert.equal(await call('accept-invite', { token: ownerInviteToken }, coOwner), venue);
+  const team = await call('team', { venue }, coOwner);
+  assert.equal(team.members.find((m) => m.user_id === coOwnerId).role, 'owner');
+  await call('set-role', { venue, user: coOwnerId, role: 'staff' }, owner);
+  assert.equal((await call('team', { venue }, owner)).members.find((m) => m.user_id === coOwnerId).role, 'staff');
+  await call('set-role', { venue, user: coOwnerId, role: 'owner' }, owner);
+  assert.equal((await call('team', { venue }, owner)).members.find((m) => m.user_id === coOwnerId).role, 'owner');
+
+  // Paused by (archived_by) recorded on archive and cleared on restore.
+  await call('archive-venue', { venue, archived: true }, owner);
+  assert.equal((await call('venue', { venue }, owner)).details.archived_by, ownerEmail);
+  await call('archive-venue', { venue, archived: false }, owner);
+  assert.equal((await call('venue', { venue }, owner)).details.archived_by, null);
 });
