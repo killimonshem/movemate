@@ -68,10 +68,14 @@ export async function sendSavedMove(pool, actor, { venue, plate }, fail) {
   return recordAndDispatchMove(pool, request, fail);
 }
 
-export async function sendBulkMove(pool, actor, { venue, area, message }, fail) {
+export async function sendBulkMove(pool, actor, { venue, area, message, visits }, fail) {
+  if (visits !== undefined && (!Array.isArray(visits) || visits.length < 1 || visits.length > 500 ||
+      !visits.every((id) => typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)))) {
+    fail(400, 'Choose between 1 and 500 vehicles.');
+  }
   const { rows } = await pool.query(
-    'select * from public.reserve_parking_bulk_move($1,$2,$3,$4)',
-    [actor, venue, area || null, message],
+    'select * from public.reserve_parking_bulk_move($1,$2,$3,$4,$5::uuid[])',
+    [actor, venue, area || null, message, visits || null],
   );
   if (!rows.length) {
     return { ok: true, total: 0, sent: 0, failed: 0 };
@@ -119,7 +123,8 @@ export async function maybeSendConfirmationSms(pool, { venue, plate, phone }) {
   }
 }
 
-export async function sendInvite(pool, actor, { venue, email }, fail) {
+export async function sendInvite(pool, actor, { venue, email, role = 'staff' }, fail) {
+  if (!['owner', 'staff'].includes(role)) fail(400, 'Choose staff or owner access.');
   const { RESEND_API_KEY: key, PARKING_INVITE_FROM: sender, PARKING_APP_URL: origin } = process.env;
   if (!key || !sender || !origin) fail(503, 'Invitation email is unavailable.');
   if (typeof email !== 'string') fail(400, 'Enter an email address.');
@@ -127,12 +132,12 @@ export async function sendInvite(pool, actor, { venue, email }, fail) {
   const url = new URL('/admin/venues', origin);
   url.searchParams.set('invite', token);
   const recipient = email.trim().toLowerCase();
-  await pool.query('select public.create_parking_invite($1,$2,$3,$4)', [actor, venue, recipient, token]);
+  await pool.query('select public.create_parking_invite($1,$2,$3,$4,$5)', [actor, venue, recipient, token, role]);
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      from: sender, to: [recipient], subject: 'Your MoveMate staff invitation',
+      from: sender, to: [recipient], subject: role === 'owner' ? 'Your MoveMate owner invitation' : 'Your MoveMate staff invitation',
       text: 'A venue owner invited you to manage parking in MoveMate. Open this link and sign in with this email within seven days.\n\n' + url,
     }),
     signal: AbortSignal.timeout(15000),

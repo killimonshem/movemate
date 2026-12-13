@@ -47,3 +47,22 @@ Notes for anyone (human or agent) picking up the `codex/venue-setup` branch.
 - Billing provider and how the trial converts to paid.
 - Whether the 12-month retention purge runs on a schedule (Neon cron or an outside scheduler). The function exists, but nothing runs it yet.
 - When to commit or open a PR. The diff is large; splitting it into backend migration, frontend, and Figma-related docs would make review easier.
+
+## Venue admin redesign (2026-12-13)
+- Shell and screens: `src/components/AdminShell.js` (sidebar on desktop, top bar + dropdown menu below 1024px), `src/components/AdminScreens.js` (Registrations, Message drivers, Team, Venue settings, Pause dialog, Draft overview, Sign in), styles in `AdminShell.css` (v3 tokens, light and dark via `prefers-color-scheme`).
+- Venue settings saves automatically ~0.9s after the last change via `saveParkingVenue`. One-off closures (special hours) now live under Venue settings › Hours and visits; there is no separate nav item.
+- The `venue` action now also returns `summary.last_visit_at` and `summary.area_counts` (active cars per area) for the Overview.
+- Design items the backend can't do yet: password sign-in (sign-in is a magic link), owner invites and changing a member's role, bulk texts to "failed" or picked plates, masked phone numbers in the vehicle record, "paused by <name>", `{area}` in move wording.
+
+
+
+### Admin redesign: backend additions (migration 006)
+- Run `neon/migrations/006_admin_redesign.sql` after 001-005. It adds `parking_venues.archived_by`, a stored `parking_visits.phone_last3` column (the only phone data the web role can read), owner invites (`create_parking_invite` with a role; owner invites don't use a staff seat), `set_parking_member_role` (the last owner can't be demoted), bulk texts to a chosen list of visits, and `{area}` in single and bulk move wording.
+- New API actions and fields: `set-role` (parking); `invite` takes `role`; `bulk-move` takes `visits` (uuid list, up to 500); `registrations` returns `phone_last3`; `venue` returns `archived_by`, `last_visit_at` and `area_counts`.
+- Checked on a local Postgres 16 with 001-006 applied: `npm run test:parking` passed 7/7, plus a direct check of the new functions (role rules, owner invites, archived_by, phone masking, `{area}`, chosen-visit bulk texts).
+
+### Still needed outside the code
+- **Password sign-in** needs **email and password switched on in the Neon Auth settings**; until then only sign-in links work. Reset links go to `/admin/venues?reset=1&token=…`.
+- **`{area}` for saved-vehicle and driver-initiated moves.** Those functions still only fill `{plate}` and `{venue}`, so the approved move templates don't use `{area}`.
+- **Draft venues.** A draft only exists as a half-finished setup saved in the browser (`movemate_venue_setup_v1`), so the Draft overview only appears on that browser. Showing drafts across devices needs a server-side draft state.
+- **Contact MoveMate.** There's no support address or page to link to; the analytics upsell stays as text until one exists.

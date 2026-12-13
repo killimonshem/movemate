@@ -187,13 +187,22 @@ export function ScreenFeed({ venue, owner, onChanged }) {
   );
 }
 
+const POSTER_HEADINGS = ['Register your car before you go in', 'Parked here? Register your car', 'Scan to register your vehicle'];
+
+function shortLink(url) {
+  return url.replace(/^https?:\/\//, '');
+}
+
 export default function ParkingResources({ venue, areas }) {
   const [areaId, setAreaId] = useState('');
   const [size, setSize] = useState('A4');
+  const [mono, setMono] = useState(false);
+  const [heading, setHeading] = useState(POSTER_HEADINGS[0]);
   const [code, setCode] = useState({});
   const [copyToast, setCopyToast] = useState('');
   const area = areas.find((item) => item.id === areaId);
   const url = parkingLink(venue.id, area?.id);
+  const targets = [{ id: '', name: 'Whole venue' }, ...areas];
 
   useEffect(() => {
     let current = true;
@@ -208,68 +217,86 @@ export default function ParkingResources({ venue, areas }) {
   const locationParts = [venue.name, venue.site_name, area?.name].filter(Boolean);
 
   return (
-    <section className="pk-resource-layout">
-      <div className="pk-stack">
-        <h2>Registration links and posters</h2>
-        {areas.length > 0 && (
-          <label>Parking area
-            <select value={areaId} onChange={(event) => { setAreaId(event.target.value); setCopyToast(''); }}>
-              <option value="">Whole venue</option>
-              {areas.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select>
-          </label>
-        )}
-        <label>Registration link <input readOnly value={url} onFocus={(event) => event.target.select()} /></label>
-        <div className="pk-actions">
-          <CopyActionButton
-            textToCopy={url}
-            label="Copy link"
-            copiedLabel="Link copied"
-            onCopied={() => setCopyToast('Registration link copied.')}
-            onCopyFallback={() => setCopyToast('Select the registration link above to copy it.')}
-          />
-          <a className="pk-link" href={url} target="_blank" rel="noreferrer">Open registration page</a>
-        </div>
-        {copyToast && <Toast message={copyToast} type="success" onClose={() => setCopyToast('')} />}
-        <label>Poster size
-          <select value={size} onChange={(event) => setSize(event.target.value)}>
-            <option>A4</option><option>A5</option>
-          </select>
-        </label>
-        {qr ? (
-          <div className="pk-actions">
-            <button className="pk-primary" type="button" onClick={() => window.print()}>Print or save PDF</button>
-            <a className="pk-secondary" href={qr} download={'movemate-' + (area?.id || venue.id) + '-qr.png'}>Download QR</a>
-          </div>
-        ) : <p role={code.url === url && code.error ? 'alert' : 'status'}>
-          {code.url === url && code.error ? 'Could not generate the QR code. Reload this page to try again.' : 'Generating QR code…'}
-        </p>}
+    <section className="am-screen">
+      <header className="am-page-header">
+        <h1>Resources</h1>
+        <p className="am-subtle">Posters, QR codes and links for each place drivers park.</p>
+      </header>
+      <div className="am-resources">
+        <fieldset className="am-target-list">
+          <legend>What is it for?</legend>
+          {targets.map((item) => (
+            <label key={item.id || 'venue'} className="am-target">
+              <input type="radio" name="poster-target" checked={areaId === item.id} onChange={() => { setAreaId(item.id); setCopyToast(''); }} />
+              <span><b>{item.name}</b><small>{shortLink(parkingLink(venue.id, item.id || undefined))}</small></span>
+            </label>
+          ))}
+        </fieldset>
 
-        <article className="pk-card pk-stack">
-          <h3>Signage &amp; deployment kit</h3>
-          <ul className="pk-checklist">
-            <li>Place printed laminated posters at car park entrances, overflow lanes, and reception check-in desks.</li>
-            <li>Scan the printed QR with your phone camera before laminating to confirm the live area link resolves cleanly.</li>
-            <li>Drivers do not need an app or account — phone numbers are purged automatically when each visit ends.</li>
-          </ul>
-        </article>
-      </div>
-      <figure
-        className={'pk-poster' + (size === 'A5' ? ' is-a5' : '')}
-        style={{ '--pk-paper-width': size === 'A4' ? '210mm' : '148mm', '--pk-paper-height': size === 'A4' ? '297mm' : '210mm' }}
-      >
-        <style>{'@page { size: ' + size + ' portrait; margin: 0; }'}</style>
-        {venue.logo_url && <img className="pk-poster-logo" src={venue.logo_url} alt={venue.name + ' logo'} />}
-        <strong>Register your car before you go in</strong>
-        <p key={locationParts.join(' · ')} className="mm-panel-fade">{locationParts.join(' · ')}</p>
-        <div className="pk-poster-qr-slot">
-          {qr && <img key={url} className="pk-poster-qr mm-blur-in" src={qr} alt="QR code for this registration page" />}
+        <div className="am-stack am-resource-controls">
+          <div className="am-field-group">
+            <span className="am-field-label">Public link</span>
+            <div className="am-link-row">
+              <label className="am-input am-grow">
+                <span className="am-visually-hidden">Registration link</span>
+                <input readOnly value={url} onFocus={(event) => event.target.select()} />
+              </label>
+              <CopyActionButton textToCopy={url} label="Copy" copiedLabel="Copied" className="am-button am-button-soft"
+                onCopied={() => setCopyToast('Registration link copied.')}
+                onCopyFallback={() => setCopyToast('Select the registration link to copy it.')} />
+            </div>
+            <a className="am-link-button" href={url} target="_blank" rel="noreferrer">Open registration page</a>
+          </div>
+          {copyToast && <Toast message={copyToast} type="success" onClose={() => setCopyToast('')} />}
+          <div className="am-link-row">
+            <span><b className="am-field-label">QR code on its own</b><small className="am-caption">For your website, tickets or screens. PNG.</small></span>
+            {qr
+              ? <a className="am-button am-button-soft" href={qr} download={'movemate-' + (area?.id || venue.id) + '-qr.png'}>Download QR</a>
+              : <span role={code.url === url && code.error ? 'alert' : 'status'} className="am-caption">
+                {code.url === url && code.error ? 'Could not generate the QR code. Reload this page to try again.' : 'Generating QR code…'}
+              </span>}
+          </div>
+          <div className="am-field-group">
+            <h2 className="am-h3">Poster</h2>
+            <div className="am-inline-group">
+              <div className="am-segmented" role="group" aria-label="Poster size">
+                {['A4', 'A5'].map((item) => <button key={item} type="button" aria-pressed={size === item} onClick={() => setSize(item)}>{item}</button>)}
+              </div>
+              <div className="am-segmented" role="group" aria-label="Poster colour">
+                <button type="button" aria-pressed={!mono} onClick={() => setMono(false)}>Colour</button>
+                <button type="button" aria-pressed={mono} onClick={() => setMono(true)}>Black and white</button>
+              </div>
+            </div>
+          </div>
+          <fieldset className="am-radio-list">
+            <legend className="am-field-label">Heading</legend>
+            {POSTER_HEADINGS.map((text) => (
+              <label key={text}><input type="radio" name="poster-heading" checked={heading === text} onChange={() => setHeading(text)} />{text}</label>
+            ))}
+          </fieldset>
+          <button className="am-button am-button-primary am-self-start" type="button" disabled={!qr} onClick={() => window.print()}>Download poster PDF</button>
         </div>
-        <p>Scan with your phone camera</p>
-        {venue.instructions && <p className="pk-poster-note">{venue.instructions}</p>}
-        <small>{url}</small>
-        <span>MoveMate</span>
-      </figure>
+
+        <div className="am-preview-panel am-poster-panel">
+          <b>{size} · {mono ? 'Black and white' : 'Colour'} · {area?.name || 'Whole venue'}</b>
+          <figure
+            className={'pk-poster' + (size === 'A5' ? ' is-a5' : '') + (mono ? ' is-mono' : '')}
+            style={{ '--pk-paper-width': size === 'A4' ? '210mm' : '148mm', '--pk-paper-height': size === 'A4' ? '297mm' : '210mm' }}
+          >
+            <style>{'@page { size: ' + size + ' portrait; margin: 0; }'}</style>
+            {venue.logo_url && <img className="pk-poster-logo" src={venue.logo_url} alt={venue.name + ' logo'} />}
+            <strong>{heading}</strong>
+            <p key={locationParts.join(' · ')} className="mm-panel-fade">{locationParts.join(' · ')}</p>
+            <div className="pk-poster-qr-slot">
+              {qr && <img key={url} className="pk-poster-qr mm-blur-in" src={qr} alt="QR code for this registration page" />}
+            </div>
+            <p>Scan with your camera or visit</p>
+            {venue.instructions && <p className="pk-poster-note">{venue.instructions}</p>}
+            <small>{shortLink(url)}</small>
+            <span>MoveMate</span>
+          </figure>
+        </div>
+      </div>
     </section>
   );
 }

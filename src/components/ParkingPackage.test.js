@@ -185,10 +185,11 @@ describe('MoveMate Venue Package & Console flows', () => {
     render(<ParkingDashboard />);
 
     expect(await screen.findByRole('heading', { name: 'Oakwood Manor' })).toBeInTheDocument();
-    expect(screen.getByText('Accepting registrations')).toBeInTheDocument();
+    expect(screen.getByText('Live')).toBeInTheDocument();
+    expect(screen.getByText('Registration is open')).toBeInTheDocument();
     expect(screen.getByText('Pro Venue')).toBeInTheDocument();
     expect(screen.getByText(/Free trial ends 16 Dec 2026/)).toBeInTheDocument();
-    expect(screen.getByText(/Visits today/i)).toBeInTheDocument();
+    expect(screen.getByText('registered today')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Registrations' }));
     expect(await screen.findByText('XY19ABC')).toBeInTheDocument();
@@ -197,6 +198,8 @@ describe('MoveMate Venue Package & Console flows', () => {
 
     expect(screen.getByRole('button', { name: 'Message active drivers' })).toBeInTheDocument();
     const confirmSpy = jest.spyOn(window, 'confirm');
+    fireEvent.click(screen.getByRole('button', { name: /XY19ABC/ }));
+    expect(screen.getByRole('complementary', { name: 'Vehicle record XY19 ABC' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'End visit' }));
     expect(confirmSpy).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -213,7 +216,8 @@ describe('MoveMate Venue Package & Console flows', () => {
     fireEvent.pointerDown(screen.getByTitle(/09:00–09:59: 8 arrivals/));
     expect(screen.getByText(/09:00–09:59 · 8 arrivals/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Special hours' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Venue settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hours and visits' }));
     expect(await screen.findByText(/Override your regular weekly schedule/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Screens' }));
@@ -252,7 +256,8 @@ describe('MoveMate Venue Package & Console flows', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Registrations' }));
     await screen.findByText(/No matching active visits/);
     expect(screen.queryByRole('button', { name: 'Message active drivers' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Special hours' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Venue settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hours and visits' }));
     expect(await screen.findByText(/Special hours are included in Pro Venue/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Add or update date override/ })).toBeNull();
   });

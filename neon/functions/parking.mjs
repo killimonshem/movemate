@@ -198,7 +198,7 @@ async function run(db, user, body) {
         `select v.id, v.name, v.site_name, v.address, v.instructions, v.logo_url,
                 v.weekly_hours, v.visit_expiry, v.visit_duration_hours,
                 v.allow_saved_details, v.allow_driver_move_requests, v.send_confirmation_sms,
-                v.package_tier, v.sms_template, v.archived_at,
+                v.package_tier, v.sms_template, v.archived_at, v.archived_by,
                 public.parking_venue_plan(v.id) as plan,
                 v.screen_template,
                 case when public.parking_has_access(v.id, true) then v.screen_feed_token end as screen_feed_token,
@@ -220,7 +220,12 @@ async function run(db, user, body) {
           (select count(*)::int from public.parking_visits where venue_id=$1 and expires_at > now()) as active_visits,
           (select count(*)::int from public.parking_visits where venue_id=$1 and (created_at at time zone 'Europe/London')::date = (now() at time zone 'Europe/London')::date) as visits_today,
           (select count(*)::int from public.parking_move_requests where venue_id=$1 and (created_at at time zone 'Europe/London')::date = (now() at time zone 'Europe/London')::date) as moves_today,
-          (select count(*)::int from public.parking_saved_vehicles where venue_id=$1) as saved_vehicles`,
+          (select count(*)::int from public.parking_saved_vehicles where venue_id=$1) as saved_vehicles,
+          (select max(created_at) from public.parking_visits where venue_id=$1) as last_visit_at,
+          (select coalesce(json_object_agg(area_id, n), '{}'::json) from (
+             select area_id, count(*)::int as n from public.parking_visits
+             where venue_id=$1 and expires_at > now() and area_id is not null group by area_id
+           ) c) as area_counts`,
         [venue],
       );
       return { details, areas, summary };
@@ -245,7 +250,8 @@ async function run(db, user, body) {
       }
       const { rows } = await db.query(
         `select v.id, v.area_id, v.plate, v.vehicle_data, v.created_at, v.expires_at,
-                mr.created_at as last_move_at, mr.status as last_move_status
+                mr.created_at as last_move_at, mr.status as last_move_status,
+                v.phone_last3
          from public.parking_visits v
          left join lateral (
            select created_at, status from public.parking_move_requests
@@ -343,9 +349,14 @@ async function run(db, user, body) {
         'select user_id,email,role from public.parking_members where venue_id=$1 order by role,email', [venue],
       );
       const { rows: invites } = await db.query(
-        'select id,email,expires_at from public.parking_invites where venue_id=$1 and expires_at>now() order by email', [venue],
+        'select id,email,role,expires_at from public.parking_invites where venue_id=$1 and expires_at>now() order by email', [venue],
       );
       return { members, invites };
+    }
+    case 'set-role': {
+      if (typeof body.user !== 'string' || !['owner', 'staff'].includes(body.role)) fail(400, 'Choose staff or owner access.');
+      await db.query('select public.set_parking_member_role($1,$2,$3)', [venue, body.user, body.role]);
+      return { ok: true };
     }
     case 'revoke':
       await db.query('select public.revoke_parking_access($1,$2,$3)', [venue, body.user, body.invite]);

@@ -110,6 +110,24 @@ export async function sendParkingSignIn(email, redirectPath) {
   if (error) throw new Error(error.message);
 }
 
+export async function signInParkingWithPassword(email, password) {
+  const { error } = await (await authClient()).signIn.email({ email, password });
+  if (error) throw new Error(error.message || 'Email or password is wrong.');
+}
+
+// Sends a link to set or reset a password. Works for accounts that have only used sign-in links.
+export async function requestParkingPasswordReset(email, redirectPath) {
+  const client = await authClient();
+  const request = client.requestPasswordReset || client.forgetPassword;
+  const { error } = await request({ email, redirectTo: new URL(redirectPath, window.location.origin).href });
+  if (error) throw new Error(error.message);
+}
+
+export async function resetParkingPassword(token, newPassword) {
+  const { error } = await (await authClient()).resetPassword({ token, newPassword });
+  if (error) throw new Error(error.message || 'This link has expired. Request a new one.');
+}
+
 export async function signOutParking() {
   try {
     const { error } = await (await authClient()).signOut();

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { parkingRequest } from '../parkingApi';
 import { formatVehicleSummary } from '../utils/vehicleUtils';
-import { AnimatedNumber, SegmentedTabs } from './Common';
+import { AnimatedNumber } from './Common';
 
 const ukTime = new Intl.DateTimeFormat('en-GB', {
   dateStyle: 'medium',
@@ -84,33 +84,37 @@ export default function ParkingAnalytics({ venue }) {
   const moveRate = moveTotal > 0 ? Math.round(((data.move_requests.accepted || 0) / moveTotal) * 100) : null;
 
   return (
-    <section className="pk-stack">
-      <div className="pk-section-head">
+    <section className="am-screen am-analytics">
+      <header className="am-page-header am-page-header-row">
         <div>
-          <h2>Analytics &amp; reporting</h2>
-          <p className="pk-muted">Live metrics from venue visits and SMS move requests. Phone numbers are never exported.</p>
-          {data && !data.can_export && (
-            <p className="pk-muted">90-day history and CSV export are included in Pro Venue and Venue Group.</p>
-          )}
+          <h1>Analytics</h1>
+          <p className="am-subtle">
+            Live from registrations and move requests.{' '}
+            {data && !data.can_export ? `Your plan keeps ${data.max_days || 30} days of history.` : 'Phone numbers are never exported.'}
+          </p>
         </div>
-        <div className="pk-actions">
-          <SegmentedTabs
-            ariaLabel="Analytics time window"
-            mode="pressed"
-            value={days}
-            onChange={(next) => setDays(Number(next))}
-            items={[7, 30, 90]
-              .filter((option) => option <= (data?.max_days || 90))
-              .map((option) => ({ value: option, label: `${option} days` }))}
-          />
+        <div className="am-inline-group">
+          <div className="am-segmented" role="group" aria-label="Analytics time window">
+            {[7, 30, 90].filter((option) => option <= (data?.max_days || 90)).map((option) => (
+              <button key={option} type="button" aria-pressed={days === option} onClick={() => setDays(option)}>{option} days</button>
+            ))}
+          </div>
           {data?.can_export && data.export_visits?.length > 0 && (
-            <button type="button" className="pk-primary"
+            <button type="button" className="am-button am-button-primary"
               onClick={() => downloadVisitsCsv(venue.name, days, data.export_visits)}>
               Export visits CSV
             </button>
           )}
         </div>
-      </div>
+      </header>
+      {data && !data.can_export && (
+        <div className="am-status-banner am-upsell">
+          <span>
+            <b>90-day history and CSV export are included in Pro Venue and Venue Group.</b>
+            <small>Your data is kept either way. Contact MoveMate to upgrade and see the full history straight away.</small>
+          </span>
+        </div>
+      )}
 
       {error ? (
         <p role="alert">{error}</p>
@@ -118,29 +122,29 @@ export default function ParkingAnalytics({ venue }) {
         <p role="status">Loading analytics…</p>
       ) : data && (
         <>
-          <div className="pk-kpi-grid">
+          <div className="pk-kpi-grid am-kpis">
             <article className="pk-card">
               <small>Active vehicles now</small>
               <strong className="pk-kpi-value"><AnimatedNumber value={data.active_visits} /></strong>
             </article>
             <article className="pk-card">
-              <small>Visits ({days} days)</small>
+              <small>Visits · {days} days</small>
               <strong className="pk-kpi-value"><AnimatedNumber value={data.total_visits} /></strong>
               <small>{data.unique_vehicles} unique {data.unique_vehicles === 1 ? 'plate' : 'plates'}</small>
             </article>
             <article className="pk-card">
-              <small>Move requests ({days} days)</small>
+              <small>Move requests · {days} days</small>
               <strong className="pk-kpi-value"><AnimatedNumber value={moveTotal} /></strong>
               <small>{moveRate === null ? 'No move SMS sent yet' : `${moveRate}% accepted by carrier`}</small>
             </article>
             <article className="pk-card">
               <small>Saved regulars</small>
               <strong className="pk-kpi-value"><AnimatedNumber value={data.saved_vehicles} /></strong>
-              <small>{venue.allow_saved_details ? 'Opt-in enabled' : 'Opt-in disabled'}</small>
+              <small>{venue.allow_saved_details ? 'Opt-in is on' : 'Opt-in is off'}</small>
             </article>
           </div>
 
-          <div className="pk-analytics-grid">
+          <div className="pk-analytics-grid am-chart-grid">
             <article className="pk-card pk-stack">
               <div className="pk-section-head">
                 <h3>Daily visits</h3>
@@ -227,7 +231,7 @@ export default function ParkingAnalytics({ venue }) {
 
           {data.areas?.length > 0 && (
             <article className="pk-card pk-stack">
-              <h3>Parking area utilisation</h3>
+              <h3>Parking area use</h3>
               <ul className="pk-area-bars">
                 {data.areas.map((area) => (
                   <li key={area.area_id || 'whole'}>
