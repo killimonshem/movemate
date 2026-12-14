@@ -20,6 +20,8 @@ export async function dispatchTwilioSms(to, body) {
     if (service || sender) {
       const params = new URLSearchParams({ To: to, Body: body });
       params.set(service ? 'MessagingServiceSid' : 'From', service || sender);
+      const fnUrl = process.env.PARKING_FUNCTION_URL?.trim().replace(/\/+$/, '');
+      if (fnUrl) params.set('StatusCallback', fnUrl + '/webhooks/twilio/status');
       const response = await sendTwilio('https://api.twilio.com/2010-04-01/Accounts/{account}/Messages.json', params);
       if (response.ok) {
         status = 'accepted';
@@ -58,6 +60,9 @@ export async function sendDriverMove(pool, { venue, plate }, fail) {
     fail(404, 'No active visit was found for that vehicle at this venue. Please ask venue staff for help.');
   }
   if (request.outcome === 'cooldown') fail(409, 'This driver was already notified in the last two minutes.');
+  if (request.outcome === 'opted_out') {
+    fail(400, 'This driver has opted out of text messages. Please ask venue staff for help.');
+  }
   return recordAndDispatchMove(pool, request, fail);
 }
 
@@ -112,6 +117,9 @@ export async function maybeSendConfirmationSms(pool, { venue, plate, phone }) {
       [venue],
     );
     if (!row?.enabled || !phone) return false;
+    const { rows: [opt] } = await pool.query('select public.parking_sms_is_opted_out($1) as opted_out', [phone]);
+    if (opt?.opted_out) return false;
+    await pool.query('select public.parking_check_sms_quota($1, 1)', [venue]);
     const cleanPlate = String(plate || '').replace(/\s+/g, '').toUpperCase();
     const { status } = await dispatchTwilioSms(
       phone,

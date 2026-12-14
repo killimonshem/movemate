@@ -6,11 +6,11 @@ This guide outlines how MoveMate is packaged, configured, and rolled out to part
 
 | Package | Best For | Included (enforced server-side) |
 | --- | --- | --- |
-| **Starter Site** (`£29/mo`) | Pubs, clinics, churches, single car parks | Whole-venue QR or up to 3 areas, staff move requests, blocked-driver alerts, weekly hours, saved regulars, venue screen feed, owner + 2 staff, 30-day analytics |
-| **Pro Venue** (`£69/mo`) | Event venues, hotels, gyms, stadiums | Everything in Starter, up to 100 areas, special hours and closures, message all active drivers, up to 25 staff, 90-day analytics and CSV export |
-| **Venue Group** (`Custom`) | Hospitality groups, councils, multi-site estates | Everything in Pro Venue, arrival confirmation texts, up to 200 staff per venue, assisted rollout |
+| **Starter Site** (`£29/mo`) | Pubs, clinics, churches, single car parks | Whole-venue QR or up to 3 areas, staff move requests, blocked-driver alerts, up to 300 SMS/month, weekly hours, saved regulars, venue screen feed, owner + 2 staff, 30-day analytics |
+| **Pro Venue** (`£69/mo`) | Event venues, hotels, gyms, stadiums | Everything in Starter, up to 100 areas, up to 2,000 SMS/month, special hours and closures, message all active drivers, up to 25 staff, 90-day analytics and CSV export |
+| **Venue Group** (`Custom`) | Hospitality groups, councils, multi-site estates | Everything in Pro Venue, up to 10,000 SMS/month, arrival confirmation texts, up to 200 staff per venue, assisted rollout |
 
-Every venue starts with a 14-day trial of the plan chosen at setup. Unpaid venues fall back to Starter limits when the trial ends. Mark paid venues active with `public.set_parking_venue_plan` (see `neon/README.md`).
+Every venue starts with a 14-day trial of the plan chosen at setup. Venues can subscribe via Stripe Checkout (`billing-checkout`) and manage payment details via the Billing Portal (`billing-portal`), or be marked paid with `public.set_parking_venue_plan` (see `neon/README.md`). Unpaid venues fall back to Starter limits when the trial ends.
 
 ## 2. 10-Minute Venue Onboarding Checklist
 

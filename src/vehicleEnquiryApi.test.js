@@ -33,6 +33,7 @@ describe('api/vehicle-enquiry handler', () => {
 
   beforeEach(() => {
     fetch.mockReset();
+    handler.resetStateForTest();
     process.env.DVLA_API_KEY = 'test-dvla-key';
   });
 

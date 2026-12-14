@@ -5,7 +5,7 @@ The venue setup wizard (`/admin/setup`), venue operator console (`/admin/venues`
 ## Deployment steps
 
 1. Create or link a Neon project in AWS Frankfurt (`aws-eu-central-1`), where Neon Functions are available. Install dependencies with `npm ci`.
-2. Apply the migrations in order to the target branch using the branch’s direct connection string and database owner role:
+2. Apply the migrations in order to the target branch using the branch’s direct connection string and database owner role (or run `npm run migrate` with `DATABASE_URL_UNPOOLED` set):
    - `psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f neon/migrations/001_self_serve_venues.sql`
    - `psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f neon/migrations/002_venue_package_features.sql`
    - `psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f neon/migrations/003_production_hardening.sql`
@@ -13,26 +13,38 @@ The venue setup wizard (`/admin/setup`), venue operator console (`/admin/venues`
    - `psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f neon/migrations/005_operator_console.sql`
    - `psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f neon/migrations/006_admin_redesign.sql`
    - `psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f neon/migrations/007_drafts_and_area_templates.sql`
-   The function’s database role must be the migration owner. The migrations grant it access to the restricted `movemate_parking_web` role used for browser requests.
+   - `psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f neon/migrations/008_stripe_billing.sql`
+   - `psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f neon/migrations/009_sms_quotas_and_compliance.sql`
+   - `psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f neon/migrations/010_commercial_operations.sql`
+   The function’s database role must be the migration owner. The migrations grant it access to the restricted `movemate_parking_web` role used for browser requests. Check environment readiness before deploying with `npm run check:env`.
 3. Deploy the Neon Function with `npx neon@latest deploy --env .env` from the linked project. Set `PARKING_APP_URL` to your stable frontend origin, configure a verified Resend sender with `RESEND_API_KEY` and `PARKING_INVITE_FROM`, and configure the Twilio account, sender, and Verify service listed in `.env.example`. The deploy also configures the hourly `parking-contact-cleanup` cron trigger that purges expired visit phone numbers and stale verification records.
 4. In Neon Auth, enable the Magic Link plugin with signup enabled (and Email & Password if you want password sign-in alongside sign-in links), configure production SMTP, add the frontend origin to trusted domains, and require verified email sign-in. See the [Magic Link setup](https://neon.com/docs/auth/guides/plugins/magic-link) and [production checklist](https://neon.com/docs/auth/production-checklist).
 5. Set the frontend’s `REACT_APP_NEON_AUTH_URL` to the Neon Auth base URL, `REACT_APP_PARKING_API_URL` to the deployed `movemateparking` function’s URL, and `REACT_APP_PARKING_PUBLIC_URL` to the stable frontend origin printed on QR posters. Rebuild and deploy the frontend (e.g. Vercel, with `DVLA_API_KEY` configured for `/api/vehicle-enquiry`).
 
 ## Verification
 
-- `npm run test:parking` decodes a generated QR PNG and—when `PARKING_TEST_DATABASE_URL` is pointed at a disposable Postgres database with `001`–`007` applied—runs the full end-to-end API + RLS + Twilio/Resend stub integration suite.
+- `npm run test:parking` decodes a generated QR PNG and—when `PARKING_TEST_DATABASE_URL` is pointed at a disposable Postgres database with `001`–`010` applied—runs the full end-to-end API + RLS + Stripe/Twilio/Resend stub integration suite.
 - After deploying, open `/admin/setup`, publish a venue with an Overflow area, scan the Overflow poster from a second device, register a plate (confirming DVLA make/colour lookup), test a blocked-driver alert and staff move request, verify analytics + CSV export, add a special event closure, invite a second staff email, and verify `/parking/privacy` OTP deletion.
 
-## Plans and billing
+## Plans, Stripe billing and SMS quotas
 
-Plan limits are enforced in the database (`public.parking_plan_limits`). Owners pick a plan once when they publish a venue and get a 14-day trial of it; they can't change it afterwards. When a trial lapses without payment the venue keeps working on Starter limits. After a venue pays, mark it active as the database owner:
+Plan limits are enforced in the database (`public.parking_plan_limits`), including monthly SMS allowances (`starter`: 300, `venue`: 2,000, `group`: 10,000 messages per UK calendar month; failed sends do not count). Owners start with a 14-day trial; unpaid venues fall back to Starter limits when the trial ends.
+
+**Stripe billing (`neon/functions/billing.mjs`, migration 008):**
+- Set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_STARTER`, `STRIPE_PRICE_VENUE`, and `STRIPE_PRICE_GROUP` on the Neon Function.
+- Register `<PARKING_FUNCTION_URL>/webhooks/stripe` in Stripe for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, and `invoice.payment_failed`.
+- Owners use actions `billing-checkout`, `billing-portal`, and `billing-status`. You can still override or mark a venue paid manually in SQL:
 
 ```sql
 select public.set_parking_venue_plan('<venue uuid>', 'venue', 'active');   -- starter | venue | group
 select public.set_parking_venue_plan('<venue uuid>', 'group', 'trial', now() + interval '30 days');  -- extend a trial
 ```
 
-There is no card payment integration yet; billing is handled outside the app.
+## Twilio delivery & STOP compliance, health, and CORS
+
+- **Twilio webhooks (`neon/functions/twilio-webhooks.mjs`, migration 009):** SMS dispatches attach `StatusCallback` (`<PARKING_FUNCTION_URL>/webhooks/twilio/status`) when `PARKING_FUNCTION_URL` is set. Configure your Twilio number's inbound messaging webhook to `POST <PARKING_FUNCTION_URL>/webhooks/twilio/inbound` so UK `STOP`/`START`/`HELP` replies update `parking_sms_optouts` (SHA-256 hashed), scrub saved details on `STOP`, and return TwiML.
+- **Health & cleanup (`neon/functions/http-utils.mjs`, migration 010):** `GET <PARKING_FUNCTION_URL>/health` verifies Postgres connectivity. The hourly `/cleanup` cron trigger also prunes old Stripe webhook receipts (>90 days) and emails owners once before a trial ends (3 days) and once if it lapses.
+- **Origin allowlist:** Set `PARKING_ALLOWED_ORIGINS` (comma-separated) alongside `PARKING_APP_URL` to lock down CORS on both the Neon Function and `/api/vehicle-enquiry`. `/screen-feed` intentionally allows `*` so ProPresenter/OBS browser overlays work anywhere.
 
 ## Venue screens (ProPresenter, OBS, EasyWorship and others)
 

@@ -122,7 +122,8 @@ async function read(pool, action, body, fail) {
         (select count(*)::int from public.parking_move_requests where created_at > now() - interval '24 hours') as moves_24h,
         (select count(*)::int from public.parking_move_requests where status = 'failed' and created_at > now() - interval '24 hours') as failed_24h,
         (select count(*)::int from public.parking_integrations where last_sync_result ? 'error') as integration_errors,
-        (select count(*)::int from public.parking_suspended_users) as suspended`);
+        (select count(*)::int from public.parking_suspended_users) as suspended,
+        (select count(*)::int from public.parking_venues where archived_at is null and billing_status = 'past_due') as past_due`);
       const { rows: expiring } = await pool.query(
         `select id, name, trial_ends_at from public.parking_venues
          where archived_at is null and subscription_status = 'trial' and trial_ends_at between now() and now() + interval '3 days'
@@ -134,6 +135,7 @@ async function read(pool, action, body, fail) {
         app_url: Boolean(process.env.PARKING_APP_URL),
         planning_center: Boolean(process.env.PCO_CLIENT_ID && process.env.PCO_CLIENT_SECRET && process.env.PARKING_FUNCTION_URL),
         integration_key: Boolean(process.env.INTEGRATION_ENCRYPTION_KEY),
+        stripe: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET),
       };
       return { counts, expiring, config };
     }
@@ -155,6 +157,8 @@ async function read(pool, action, body, fail) {
         `select ${venueColumns}, v.address, v.instructions, v.weekly_hours, v.visit_expiry, v.visit_duration_hours,
            v.allow_saved_details, v.allow_driver_move_requests, v.send_confirmation_sms, v.sms_template, v.screen_template,
            v.logo_url is not null as has_logo, v.limit_overrides,
+           v.billing_status, v.billing_period_end, v.cancel_at_period_end,
+           public.parking_venue_sms_usage(v.id) as sms_usage,
            public.parking_plan_limits(public.parking_effective_tier(v.package_tier, v.subscription_status, v.trial_ends_at)) as plan_limits,
            public.parking_venue_limits(v.id) as limits
          from public.parking_venues v where v.id = $1`, [venue]);

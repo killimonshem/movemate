@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { beforeEach, describe, test } from 'node:test';
 import { checkHealth, corsHeaders, logEvent, readJsonBody, sendTrialLifecycleNotices } from '../neon/functions/http-utils.mjs';
+import { createParkingHandler } from '../neon/functions/parking.mjs';
 
 function setEnv(t, variables) {
   const original = {};
@@ -238,4 +239,43 @@ test('trial owners receive one ending-soon email and one lapsed email after expi
     assert.deepEqual(mail.to, [email]);
     assert.ok(mail.text.includes('https://app.example/admin/venues?venue=' + id));
   }
+});
+
+test('createParkingHandler routes /health, webhook paths, request IDs, and enforces 1MB payload cap', async t => {
+  setEnv(t, {
+    STRIPE_WEBHOOK_SECRET: undefined,
+    TWILIO_AUTH_TOKEN: undefined,
+    PARKING_APP_URL: 'https://app.example',
+    PARKING_ALLOWED_ORIGINS: undefined,
+  });
+  const mockPool = {
+    async query(sql) {
+      if (/select 1 as ok/i.test(sql)) return { rows: [{ ok: 1 }] };
+      throw new Error('Unexpected query: ' + sql);
+    },
+  };
+  const handler = createParkingHandler(mockPool, null);
+
+  const health = await handler.fetch(new Request('https://fn.example/health'));
+  assert.equal(health.status, 200);
+  assert.ok(health.headers.get('x-request-id'));
+  assert.equal((await health.json()).db, 'up');
+
+  const stripe = await handler.fetch(new Request('https://fn.example/webhooks/stripe', { method: 'POST', body: '{}' }));
+  assert.equal(stripe.status, 503);
+
+  const twilioStatus = await handler.fetch(new Request('https://fn.example/webhooks/twilio/status', { method: 'POST', body: '' }));
+  assert.equal(twilioStatus.status, 503);
+
+  const twilioInbound = await handler.fetch(new Request('https://fn.example/webhooks/twilio/inbound', { method: 'POST', body: '' }));
+  assert.equal(twilioInbound.status, 503);
+
+  const oversized = await handler.fetch(new Request('https://fn.example/', {
+    method: 'POST',
+    headers: { origin: 'https://app.example' },
+    body: JSON.stringify({ action: 'resolve', padding: 'x'.repeat(1024 * 1024 + 32) }),
+  }));
+  assert.equal(oversized.status, 413);
+  assert.equal(oversized.headers.get('access-control-allow-origin'), 'https://app.example');
+  assert.ok(oversized.headers.get('x-request-id'));
 });

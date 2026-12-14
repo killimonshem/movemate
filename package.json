@@ -36,7 +36,9 @@
     "test": "react-scripts test",
     "test:functions": "node --test tests/edge-functions.test.js",
     "eject": "react-scripts eject",
-    "test:parking": "node --test tests/neon-parking.test.mjs tests/neon-integrations.test.mjs tests/neon-operator.test.mjs"
+    "test:parking": "node --test tests/neon-parking.test.mjs tests/neon-integrations.test.mjs tests/neon-operator.test.mjs tests/neon-billing.test.mjs tests/neon-sms-compliance.test.mjs tests/backend-hardening.test.mjs",
+    "migrate": "node scripts/migrate.mjs",
+    "check:env": "node scripts/check-env.mjs"
   },
   "eslintConfig": {
     "extends": [

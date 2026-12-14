@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { attachDatabasePool } from '@neon/functions';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
@@ -13,13 +13,10 @@ import {
 } from './communications.mjs';
 import { runOperatorAction } from './operator.mjs';
 import { finishPcoConnect, isPcoCallback, runIntegrationAction, syncDueIntegrations } from './integrations.mjs';
+import { createBillingCheckout, createBillingPortal, getBillingStatus, handleStripeWebhook } from './billing.mjs';
+import { handleTwilioInboundWebhook, handleTwilioStatusWebhook } from './twilio-webhooks.mjs';
+import { checkHealth, corsHeaders, logEvent, readJsonBody, sendTrialLifecycleNotices } from './http-utils.mjs';
 
-const cors = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-  'Cache-Control': 'no-store',
-};
 const integrationActions = new Set(['pco-connect', 'pco-options', 'pco-sync', 'pco-import-staff', 'pco-import-regulars', 'import-regulars']);
 // Feature flag that must be on for the venue before an action runs (operator kill switches).
 const actionFlags = {
@@ -48,7 +45,7 @@ function escapeXml(text) {
 }
 
 // Public, token-protected feed for venue screens (ProPresenter Linked Text -> RSS, or ?format=txt).
-async function screenFeed(pool, url) {
+async function screenFeed(pool, url, headers) {
   const token = url.searchParams.get('t') || '';
   const { rows: [row] } = await pool.query('select public.parking_screen_feed($1) as feed', [token]);
   if (!row?.feed) return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
@@ -62,14 +59,14 @@ async function screenFeed(pool, url) {
   const messages = alerts.length || !empty ? alerts : [empty];
   const now = new Date();
   if (format === 'json') {
-    return Response.json({ name, messages, count: alerts.length, updated_at: now.toISOString() }, { headers: cors });
+    return Response.json({ name, messages, count: alerts.length, updated_at: now.toISOString() }, { headers });
   }
-  if (format === 'html') return overlayPage(name, url);
+  if (format === 'html') return overlayPage(name, url, headers);
   if (format === 'txt') {
     // &sep= joins everything onto one line for scrolling tickers, e.g. &sep=%20%E2%80%A2%20
     const sep = url.searchParams.has('sep') ? url.searchParams.get('sep').slice(0, 10) : '\n';
     return new Response(messages.join(sep), {
-      headers: { ...cors, 'Content-Type': 'text/plain; charset=utf-8' },
+      headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8' },
     });
   }
   const link = escapeXml(process.env.PARKING_APP_URL || url.origin);
@@ -80,19 +77,19 @@ async function screenFeed(pool, url) {
       '</title><updated>' + now.toISOString() + '</updated></entry>').join('');
     const atom = '<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"><id>urn:movemate:screen-feed</id><title>' + title +
       '</title><link href="' + link + '"/><updated>' + now.toISOString() + '</updated><author><name>MoveMate</name></author>' + entries + '</feed>';
-    return new Response(atom, { headers: { ...cors, 'Content-Type': 'application/atom+xml; charset=utf-8' } });
+    return new Response(atom, { headers: { ...headers, 'Content-Type': 'application/atom+xml; charset=utf-8' } });
   }
   const items = messages.map((message) => '<item><title>' + escapeXml(message) + '</title><description>' + escapeXml(message) +
     '</description><guid isPermaLink="false">' + id(message) + '</guid><pubDate>' + now.toUTCString() + '</pubDate></item>').join('');
   const xml = '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>' + title +
     '</title><link>' + link + '</link><description>Vehicles that need to move</description><ttl>1</ttl><lastBuildDate>' +
     now.toUTCString() + '</lastBuildDate>' + items + '</channel></rss>';
-  return new Response(xml, { headers: { ...cors, 'Content-Type': 'application/rss+xml; charset=utf-8' } });
+  return new Response(xml, { headers: { ...headers, 'Content-Type': 'application/rss+xml; charset=utf-8' } });
 }
 
 // Browser-source overlay for OBS, vMix, EasyWorship's web browser, and other tools that show a web page.
 // Transparent by default; polls the JSON feed so the page never flashes.
-function overlayPage(name, url) {
+function overlayPage(name, url, headers) {
   const solid = url.searchParams.get('bg') === 'black';
   const lowerThird = url.searchParams.get('style') !== 'full';
   const json = new URL(url);
@@ -109,15 +106,11 @@ function overlayPage(name, url) {
     'function draw(list){box.textContent="";list.forEach(function(text){var d=document.createElement("div");d.className="alert";d.textContent=text;box.appendChild(d);});}' +
     'function poll(){fetch(feed,{cache:"no-store"}).then(function(r){return r.ok?r.json():{messages:[]};}).then(function(d){draw(d.messages||[]);}).catch(function(){}).then(function(){setTimeout(poll,5000);});}' +
     'poll();</script></body></html>';
-  return new Response(html, { headers: { ...cors, 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex' } });
+  return new Response(html, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex' } });
 }
 
 function fail(status, message) {
   throw Object.assign(new Error(message), { status });
-}
-
-function reply(data, status = 200) {
-  return Response.json(data, { status, headers: cors });
 }
 
 function neonVerifier() {
@@ -225,6 +218,7 @@ async function run(db, user, body) {
                 v.allow_saved_details, v.allow_driver_move_requests, v.send_confirmation_sms,
                 v.package_tier, v.sms_template, v.archived_at, v.archived_by,
                 public.parking_venue_plan(v.id) as plan,
+                public.parking_venue_sms_usage(v.id) as sms_usage,
                 v.screen_template,
                 case when public.parking_has_access(v.id, true) then v.screen_feed_token end as screen_feed_token,
                 v.screen_feed_token is not null as screen_feed_enabled,
@@ -398,23 +392,40 @@ async function run(db, user, body) {
 export function createParkingHandler(pool, verify = neonVerifier()) {
   return {
     async fetch(request) {
-      if (request.method === 'OPTIONS') return new Response(null, { headers: cors, status: 204 });
+      const requestId = randomUUID();
+      const headers = corsHeaders(request, { requestId });
+      const reply = (data, status = 200) => Response.json(data, { status, headers });
+      if (request.method === 'OPTIONS') return new Response(null, { headers, status: 204 });
       const url = new URL(request.url);
+      if (request.method === 'GET' && url.pathname.endsWith('/health')) {
+        const res = await checkHealth(pool);
+        res.headers.set('X-Request-Id', requestId);
+        return res;
+      }
       if (request.method === 'GET' && url.pathname.endsWith('/screen-feed')) {
         try {
-          return await screenFeed(pool, url);
+          return await screenFeed(pool, url, corsHeaders(request, { allowAny: true, requestId }));
         } catch (error) {
-          console.error('Screen feed failed', error.code || error.name);
-          return new Response('Unavailable', { status: 503, headers: { 'Cache-Control': 'no-store' } });
+          logEvent('error', 'screen_feed.failed', { requestId, code: error.code || error.name });
+          return new Response('Unavailable', { status: 503, headers: { 'Cache-Control': 'no-store', 'X-Request-Id': requestId } });
         }
       }
       if (request.method === 'GET' && isPcoCallback(url)) {
         try {
           return await finishPcoConnect(pool, url);
         } catch (error) {
-          console.error('Planning Center callback failed', error.code || error.name);
-          return new Response('Unavailable', { status: 503, headers: { 'Cache-Control': 'no-store' } });
+          logEvent('error', 'pco_callback.failed', { requestId, code: error.code || error.name });
+          return new Response('Unavailable', { status: 503, headers: { 'Cache-Control': 'no-store', 'X-Request-Id': requestId } });
         }
+      }
+      if (request.method === 'POST' && url.pathname.endsWith('/webhooks/stripe')) {
+        return handleStripeWebhook(pool, request);
+      }
+      if (request.method === 'POST' && url.pathname.endsWith('/webhooks/twilio/status')) {
+        return handleTwilioStatusWebhook(pool, request);
+      }
+      if (request.method === 'POST' && url.pathname.endsWith('/webhooks/twilio/inbound')) {
+        return handleTwilioInboundWebhook(pool, request);
       }
       if (request.method !== 'POST') return reply({ error: 'Use POST.' }, 405);
       try {
@@ -423,14 +434,21 @@ export function createParkingHandler(pool, verify = neonVerifier()) {
         if (scheduled) {
           const invocation = request.headers.get('x-neon-trigger-invocation-id');
           if (!invocation) fail(401, 'Trigger required.');
-          const event = await request.json().catch(() => null);
+          const event = await readJsonBody(request, 1024 * 1024, fail);
           if (event?.version !== 1 || event.trigger?.type !== 'schedule' || event.trigger.name !== scheduled ||
               event.invocation_id !== invocation) fail(400, 'Invalid trigger event.');
           if (scheduled === 'parking-integration-sync') return reply(await syncDueIntegrations(pool));
           await pool.query('select public.purge_expired_parking_contacts()');
-          return reply({ ok: true });
+          await pool.query("delete from public.parking_webhook_events where received_at < now() - interval '90 days'");
+          let notices = null;
+          try {
+            notices = await sendTrialLifecycleNotices(pool);
+          } catch (noticeError) {
+            logEvent('warn', 'cleanup.trial_notices_failed', { requestId, code: noticeError?.code || noticeError?.name });
+          }
+          return reply({ ok: true, notices });
         }
-        const body = await request.json().catch(() => null);
+        const body = await readJsonBody(request, 1024 * 1024, fail);
         if (!body || typeof body.action !== 'string') fail(400, 'Invalid request.');
         const user = publicActions.has(body.action) ? null : await authenticate(request, verify);
         if (user) {
@@ -444,6 +462,9 @@ export function createParkingHandler(pool, verify = neonVerifier()) {
           return reply(await runIntegrationAction(pool, user, body, fail));
         }
         switch (body.action) {
+          case 'billing-checkout': return reply(await createBillingCheckout(pool, user, body, fail));
+          case 'billing-portal': return reply(await createBillingPortal(pool, user, body, fail));
+          case 'billing-status': return reply(await getBillingStatus(pool, user, body, fail));
           case 'move': return reply(await sendMove(pool, user.id, body, fail));
           case 'driver-move': return reply(await sendDriverMove(pool, body, fail));
           case 'move-saved': return reply(await sendSavedMove(pool, user.id, body, fail));
@@ -467,7 +488,7 @@ export function createParkingHandler(pool, verify = neonVerifier()) {
         if (['22P02', '23502', '23503', '23514'].includes(error.code)) {
           return reply({ error: 'Check the venue settings or registration details and try again.', code: error.code }, 400);
         }
-        console.error('Parking API request failed', error.code || error.name);
+        logEvent('error', 'parking.request_failed', { requestId, code: error.code || error.name });
         return reply({ error: 'The request could not be completed. Try again.' }, 500);
       }
     },
